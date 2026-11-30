@@ -4,6 +4,10 @@ Mọi thay đổi đáng chú ý của ForgeFlow được ghi ở đây. Định
 
 ## [Unreleased]
 
+## [v0.3] — 2026-11-30
+
+Alert, incident và thông báo: Prometheus / Alertmanager (hoặc nguồn bất kỳ qua webhook) gửi alert vào ForgeFlow, alert được gắn vào project theo label và mở incident không trùng, có deployment gần nhất trong timeline; đúng người nhận email; mọi trang incident cập nhật trực tiếp. VPS từ nay là môi trường production của ForgeFlow, và demo-app chạy thật trên đó.
+
 ### Thêm
 
 - **Nguồn alert**: integration loại Alertmanager hoặc webhook chung, mỗi nguồn một token bearer (hiện một lần, đổi được). `POST /api/v1/webhooks/alertmanager/:id` nhận payload webhook của Alertmanager, `POST /api/v1/webhooks/alerts/:id` nhận định dạng JSON đơn giản; token sai, thiếu hay nguồn lạ đều trả cùng `401`; gửi lại cùng thông báo chỉ tính một lần; xử lý trong worker (`alerts.received`).
@@ -26,6 +30,12 @@ Mọi thay đổi đáng chú ý của ForgeFlow được ghi ở đây. Định
 - Trang web gửi kèm `Content-Security-Policy` có nonce: script chỉ chạy khi mang nonce của request, chặn script bị chèn vào trang. Mọi trang được render theo request.
 - Api không còn header `X-Powered-By: Express`.
 - Body không phải JSON được trả lời đúng envelope lỗi (có `requestId`, không lộ câu báo của parser); body quá 2 MB trả `413 PAYLOAD_TOO_LARGE` thay vì mã `INTERNAL_ERROR`.
+
+### Cần làm khi nâng cấp server
+
+- GitHub: environment `production` (chỉ nhánh `main`) với secret `DEPLOY_SSH_KEY`, `DEPLOY_SSH_KNOWN_HOSTS` và biến `DEPLOY_SSH_HOST`, `PRODUCTION_URL`; biến repo `PRODUCTION_DEPLOY=true`. Environment `staging` và `STAGING_DEPLOY` không còn dùng.
+- Server: trước lần deploy đầu tiên sau khi đổi `infra/staging` → `infra/production`, cài lại `/usr/local/bin/forgeflow-deploy`, `/usr/local/bin/forgeflow-compose` và `/etc/cron.d/forgeflow-backup` theo `infra/production/scripts/bootstrap.sh` (chạy lại script, hoặc chép 3 phần đó).
+- Migration 0023, 0024 (bảng alert, incident, quy tắc, email; RLS) tự chạy khi deploy.
 
 ## [v0.2] — 2026-11-27
 
@@ -96,6 +106,7 @@ Walking skeleton: nền móng chạy được ở local và trên CI. Chưa có 
 - ESLint, Prettier, Jest ở chế độ ESM (`@swc/jest`); test nằm trong thư mục `test/` của từng package.
 - Dockerfile multi-stage cho api và web; CI trên GitHub Actions (lint, typecheck, test, migration, build image).
 
+[v0.3]: https://github.com/angelmidnighttt/forgeflow/compare/v0.2...v0.3
 [v0.2]: https://github.com/angelmidnighttt/forgeflow/compare/v0.1...v0.2
 [v0.1]: https://github.com/angelmidnighttt/forgeflow/compare/v0.0...v0.1
 [v0.0]: https://github.com/angelmidnighttt/forgeflow/tree/v0.0

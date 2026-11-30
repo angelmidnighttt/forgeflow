@@ -93,6 +93,31 @@ describe('api HTTP behaviour', () => {
     });
   });
 
+  it('answers a body that is not JSON in the envelope too, with a request id', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/test/echo')
+      .set('Content-Type', 'application/json')
+      .send('{bad json')
+      .expect(400);
+    expect(res.body).toEqual({
+      error: {
+        code: 'BAD_REQUEST',
+        message: 'The request body is not valid JSON.',
+        requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      },
+    });
+    expect(res.headers['x-request-id']).toBe(res.body.error.requestId);
+  });
+
+  it('refuses a body over 2 MB as PAYLOAD_TOO_LARGE, a client error', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/test/echo')
+      .set('Content-Type', 'application/json')
+      .send(JSON.stringify({ name: 'a'.repeat(2_200_000) }))
+      .expect(413);
+    expect(res.body.error).toMatchObject({ code: 'PAYLOAD_TOO_LARGE' });
+  });
+
   it('rejects an invalid body with VALIDATION_FAILED and the failing fields', async () => {
     const res = await request(app.getHttpServer())
       .post('/api/v1/test/echo')

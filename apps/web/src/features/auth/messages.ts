@@ -26,6 +26,7 @@ const MESSAGES: Partial<Record<string, string>> = {
   [ErrorCode.TokenExpired]: 'Phiên đăng nhập đã hết. Hãy đăng nhập lại.',
   [ErrorCode.OriginNotAllowed]: 'Yêu cầu bị chặn vì không được gửi từ trang ForgeFlow.',
   [ErrorCode.NotFound]: 'Không tìm thấy.',
+  [ErrorCode.PayloadTooLarge]: 'Dữ liệu gửi lên quá lớn.',
   [ErrorCode.ValidationFailed]: 'Thông tin nhập chưa hợp lệ.',
   [ErrorCode.ServiceUnavailable]: 'Dịch vụ đang tạm gián đoạn. Thử lại sau ít phút.',
 };

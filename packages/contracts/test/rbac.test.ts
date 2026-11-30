@@ -23,6 +23,9 @@ const EXPECTED: Record<Permission, Record<OrganizationRole, boolean>> = {
   'integrations.read': { owner: true, admin: true, member: true, viewer: true },
   'integrations.manage': { owner: true, admin: true, member: false, viewer: false },
   'api_tokens.manage': { owner: true, admin: true, member: false, viewer: false },
+  'incidents.read': { owner: true, admin: true, member: true, viewer: true },
+  'incidents.manage': { owner: true, admin: true, member: true, viewer: false },
+  'alerting.manage': { owner: true, admin: true, member: false, viewer: false },
 };
 
 describe('can (role × permission)', () => {

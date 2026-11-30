@@ -1,0 +1,42 @@
+{
+  "receiver": "forgeflow",
+  "status": "firing",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "HighErrorRate",
+        "environment": "production",
+        "instance": "demo-production:8080",
+        "job": "demo-app",
+        "service": "demo-app",
+        "severity": "critical"
+      },
+      "annotations": {
+        "description": "5xx responses are 12.5% of all requests over the last 5 minutes.",
+        "summary": "demo-app is failing requests"
+      },
+      "startsAt": "2026-11-30T08:41:12.345Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "http://prometheus.example.test:9090/graph?g0.expr=job%3Ahttp_error_ratio%3Arate5m+%3E+0.05&g0.tab=1",
+      "fingerprint": "8d0f2e1c3b4a5968"
+    }
+  ],
+  "groupLabels": { "alertname": "HighErrorRate" },
+  "commonLabels": {
+    "alertname": "HighErrorRate",
+    "environment": "production",
+    "instance": "demo-production:8080",
+    "job": "demo-app",
+    "service": "demo-app",
+    "severity": "critical"
+  },
+  "commonAnnotations": {
+    "description": "5xx responses are 12.5% of all requests over the last 5 minutes.",
+    "summary": "demo-app is failing requests"
+  },
+  "externalURL": "http://alertmanager.example.test:9093",
+  "version": "4",
+  "groupKey": "{}:{alertname=\"HighErrorRate\"}",
+  "truncatedAlerts": 0
+}

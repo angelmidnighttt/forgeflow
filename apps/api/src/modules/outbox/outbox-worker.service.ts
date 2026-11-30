@@ -11,11 +11,16 @@ import type {
   OutboxProcessorOptions,
 } from '../../common/types/outbox.types.js';
 import { outboxBackoffMs, PermanentOutboxError } from '../../common/utils/outbox.util.js';
+import { ALERTS_RECEIVED_TOPIC, AlertsService } from '../alerting/alerts.service.js';
 import {
   GithubReconcileService,
   RECONCILE_INTERVAL_MS,
 } from '../github/github-reconcile.service.js';
 import { GithubWebhooksService } from '../github/github-webhooks.service.js';
+import {
+  NOTIFICATION_EMAIL_TOPIC,
+  NotificationsService,
+} from '../notifications/notifications.service.js';
 import { OUTBOX_CHANNEL, OutboxService } from './outbox.service.js';
 
 const DEFAULT_OPTIONS: OutboxProcessorOptions = {
@@ -146,10 +151,14 @@ export class OutboxWorkerService implements OnApplicationShutdown {
     @Inject(OutboxService) outbox: OutboxService,
     @Inject(GithubWebhooksService) github: GithubWebhooksService,
     @Inject(GithubReconcileService) private readonly reconcile: GithubReconcileService,
+    @Inject(AlertsService) alerts: AlertsService,
+    @Inject(NotificationsService) notifications: NotificationsService,
   ) {
     const handlers = new Map<string, OutboxHandler>([
       ['github.webhook', (event) => github.handle(event)],
       ['github.reconcile', (event) => reconcile.handle(event)],
+      [ALERTS_RECEIVED_TOPIC, (event) => alerts.handle(event)],
+      [NOTIFICATION_EMAIL_TOPIC, (event) => notifications.handle(event)],
     ]);
     this.processor = new OutboxProcessor(outbox, handlers, DEFAULT_OPTIONS, this.logger, () =>
       this.beat(),

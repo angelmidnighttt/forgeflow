@@ -111,11 +111,18 @@ describe('every tenant table', () => {
 
     expect(tables.rows.map((t) => t.relname)).toEqual(
       expect.arrayContaining([
+        'alert_rules',
+        'alerts',
         'environments',
+        'incident_alerts',
+        'incident_events',
+        'incidents',
         'integration_secrets',
         'integrations',
         'invitations',
         'memberships',
+        'notification_deliveries',
+        'notification_rules',
         'organizations',
         'projects',
       ]),
@@ -492,12 +499,14 @@ describe('every system function', () => {
       WHERE n.nspname = 'public' AND p.prosecdef
       ORDER BY p.proname`);
     expect(functions.rows.map((f) => f.proname)).toEqual([
+      'forgeflow_alert_integration_organization',
       'forgeflow_api_token_context',
       'forgeflow_claim_outbox_events',
       'forgeflow_complete_outbox_event',
       'forgeflow_enqueue_github_reconcile',
       'forgeflow_fail_outbox_event',
       'forgeflow_invitation_organization',
+      'forgeflow_record_alert_delivery',
       'forgeflow_record_webhook_delivery',
       'forgeflow_renew_outbox_leases',
     ]);

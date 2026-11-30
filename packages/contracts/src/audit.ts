@@ -28,6 +28,16 @@ export const AUDIT_ACTIONS = [
   'repository.mapped',
   'api_token.created',
   'api_token.revoked',
+  'incident.created',
+  'incident.status_changed',
+  'incident.severity_changed',
+  'incident.assigned',
+  'alert_rule.created',
+  'alert_rule.updated',
+  'alert_rule.deleted',
+  'notification_rule.created',
+  'notification_rule.updated',
+  'notification_rule.deleted',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

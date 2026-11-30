@@ -18,7 +18,10 @@ export type AuditTargetType =
   | 'outbox_event'
   | 'repository'
   | 'api_token'
-  | 'deployment';
+  | 'deployment'
+  | 'incident'
+  | 'alert_rule'
+  | 'notification_rule';
 
 /** One entry to add to an organization's audit trail. */
 export interface AuditEntry {

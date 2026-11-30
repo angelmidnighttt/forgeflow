@@ -14,16 +14,20 @@ import { systemClock } from './common/utils/clock.util.js';
 import { resolveRequestId } from './common/utils/request-id.util.js';
 import type { ApiEnv } from './config/env.js';
 import { DatabaseModule } from './database/database.module.js';
+import { AlertingModule } from './modules/alerting/alerting.module.js';
 import { AuditModule } from './modules/audit/audit.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { DeploymentsModule } from './modules/deployments/deployments.module.js';
 import { GithubModule } from './modules/github/github.module.js';
 import { HealthModule } from './modules/health/health.module.js';
+import { IncidentsModule } from './modules/incidents/incidents.module.js';
 import { IntegrationsModule } from './modules/integrations/integrations.module.js';
+import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { OutboxModule } from './modules/outbox/outbox.module.js';
 import { OrganizationsModule } from './modules/organizations/organizations.module.js';
 import { ProjectsModule } from './modules/projects/projects.module.js';
 import { RateLimitModule } from './modules/rate-limit/rate-limit.module.js';
+import { StreamModule } from './modules/stream/stream.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 import { WebhooksModule } from './modules/webhooks/webhooks.module.js';
 
@@ -74,6 +78,10 @@ export class AppModule {
         WebhooksModule,
         DeploymentsModule,
         GithubModule,
+        IncidentsModule,
+        NotificationsModule,
+        AlertingModule,
+        StreamModule,
         HealthModule,
         ...extraImports,
       ],

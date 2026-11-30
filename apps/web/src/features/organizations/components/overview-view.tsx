@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useSignedInUser } from '@/features/auth/auth-provider';
+import { OpenIncidentsCard } from '@/features/incidents/components/open-incidents-card';
 import { SystemStatus } from '@/features/system-status/system-status';
 import { ROLE_DESCRIPTIONS, ROLE_LABELS } from '../roles';
 import { useOrganization } from './organization-scope';
@@ -25,6 +26,8 @@ export function OverviewView() {
       <p className="-mt-4 text-sm text-muted-foreground">
         Xin chào{user.name ? `, ${user.name}` : ''}. Đây là trang tổng quan của organization.
       </p>
+
+      <OpenIncidentsCard />
 
       <Card>
         <CardHeader>
@@ -63,17 +66,6 @@ export function OverviewView() {
                 : 'Xem thành viên'}
             </Link>
           </Button>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Sắp có</CardTitle>
-          <CardDescription>Các phần tiếp theo của ForgeFlow</CardDescription>
-        </CardHeader>
-        <CardContent className="text-sm text-muted-foreground">
-          Deployment, cảnh báo và sự cố của từng project sẽ xuất hiện ở đây trong các bản phát hành
-          tới.
         </CardContent>
       </Card>
 

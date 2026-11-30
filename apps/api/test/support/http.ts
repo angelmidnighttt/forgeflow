@@ -11,6 +11,13 @@ export const APP_ORIGIN = 'http://localhost:3000';
 export const JWT_SECRET = 'test-only-jwt-secret-0123456789abcdef';
 /** The test keyring: key 1 is 32 bytes of 0x11. */
 export const TEST_KEYRING = keyring(`1:${Buffer.alloc(32, 0x11).toString('base64')}`);
+/**
+ * Keys 2 (current) and 1, for a test that reads secrets back: the integrations test rewraps
+ * every secret of the shared test database to key 2 at some moment of the run.
+ */
+export const ROTATED_KEYRING = keyring(
+  `2:${Buffer.alloc(32, 0x22).toString('base64')},1:${Buffer.alloc(32, 0x11).toString('base64')}`,
+);
 
 /** A parsed SECRET_ENCRYPTION_KEYS value. */
 export function keyring(value: string): Keyring {

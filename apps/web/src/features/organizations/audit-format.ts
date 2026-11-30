@@ -1,8 +1,13 @@
 import {
+  INCIDENT_STATUSES,
   ORGANIZATION_ROLES,
+  SEVERITIES,
   type AuditLogEntry,
+  type IncidentStatus,
   type OrganizationRole,
+  type Severity,
 } from '@forgeflow/contracts';
+import { INCIDENT_STATUS_LABELS, SEVERITY_LABELS } from '../incidents/labels';
 import { ROLE_LABELS } from './roles';
 
 type Metadata = AuditLogEntry['metadata'];
@@ -85,7 +90,39 @@ const DESCRIBE: Record<string, (m: Metadata) => string> = {
   'api_token.revoked': (m) => `Thu hồi API token ${quoted(m, 'name')} (${text(m, 'prefix')}…)`,
   'environment.unprotected': (m) =>
     `Tắt bảo vệ cho environment ${quoted(m, 'name')} (project ${quoted(m, 'project')})`,
+  'incident.created': (m) =>
+    m.source === 'alert'
+      ? `Mở incident ${quoted(m, 'title')} từ alert ${text(m, 'alert')}`
+      : `Mở incident ${quoted(m, 'title')} (${severityLabel(m, 'severity')})`,
+  'incident.status_changed': (m) =>
+    `Chuyển incident ${quoted(m, 'title')} từ ${statusLabel(m, 'from')} sang ${statusLabel(m, 'to')}`,
+  'incident.severity_changed': (m) =>
+    `Đổi mức độ của incident ${quoted(m, 'title')} từ ${severityLabel(m, 'from')} thành ${severityLabel(m, 'to')}`,
+  'incident.assigned': (m) =>
+    typeof m.to === 'string'
+      ? `Giao incident ${quoted(m, 'title')} cho một thành viên`
+      : `Bỏ người phụ trách incident ${quoted(m, 'title')}`,
+  'alert_rule.created': (m) => `Thêm quy tắc gắn alert ${quoted(m, 'rule')}`,
+  'alert_rule.updated': (m) => `Sửa quy tắc gắn alert ${quoted(m, 'rule')}`,
+  'alert_rule.deleted': (m) => `Xoá quy tắc gắn alert ${quoted(m, 'rule')}`,
+  'notification_rule.created': (m) => `Thêm quy tắc thông báo ${quoted(m, 'rule')}`,
+  'notification_rule.updated': (m) => `Sửa quy tắc thông báo ${quoted(m, 'rule')}`,
+  'notification_rule.deleted': (m) => `Xoá quy tắc thông báo ${quoted(m, 'rule')}`,
 };
+
+function statusLabel(metadata: Metadata, key: string): string {
+  const value = metadata[key];
+  return INCIDENT_STATUSES.includes(value as IncidentStatus)
+    ? INCIDENT_STATUS_LABELS[value as IncidentStatus].toLocaleLowerCase('vi-VN')
+    : text(metadata, key);
+}
+
+function severityLabel(metadata: Metadata, key: string): string {
+  const value = metadata[key];
+  return SEVERITIES.includes(value as Severity)
+    ? SEVERITY_LABELS[value as Severity].toLocaleLowerCase('vi-VN')
+    : text(metadata, key);
+}
 
 /** What an entry records, as a Vietnamese sentence without its actor ("Đổi vai trò của …"). */
 export function describeAuditEntry(entry: Pick<AuditLogEntry, 'action' | 'metadata'>): string {

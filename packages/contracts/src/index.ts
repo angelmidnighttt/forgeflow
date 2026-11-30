@@ -5,6 +5,7 @@ export * from './envelope.js';
 export * from './events.js';
 export * from './github.js';
 export * from './health.js';
+export * from './incidents.js';
 export * from './integrations.js';
 export * from './organizations.js';
 export * from './projects.js';

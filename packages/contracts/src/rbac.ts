@@ -42,6 +42,12 @@ export const PERMISSIONS = {
   'integrations.manage': MANAGERS,
   /** Create and revoke a project's API tokens (they report deployments). */
   'api_tokens.manage': MANAGERS,
+  /** See incidents, their alerts and timeline, and the alerts no rule mapped. */
+  'incidents.read': ALL_ROLES,
+  /** Work an incident: open one by hand, change its status, severity or assignee, add notes. */
+  'incidents.manage': ['owner', 'admin', 'member'],
+  /** Connect alert sources, edit the label rules and who is emailed about incidents. */
+  'alerting.manage': MANAGERS,
 } as const satisfies Record<string, readonly OrganizationRole[]>;
 export type Permission = keyof typeof PERMISSIONS;
 

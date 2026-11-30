@@ -162,6 +162,20 @@
       "when": 1796004913669,
       "tag": "0022_pagination_index_order",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796009104231,
+      "tag": "0023_incidents_and_alerts",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796009127317,
+      "tag": "0024_incidents_row_level_security",
+      "breakpoints": true
     }
   ]
 }

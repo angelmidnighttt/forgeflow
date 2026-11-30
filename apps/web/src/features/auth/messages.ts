@@ -29,6 +29,10 @@ const MESSAGES: Partial<Record<string, string>> = {
   [ErrorCode.PayloadTooLarge]: 'Dữ liệu gửi lên quá lớn.',
   [ErrorCode.ValidationFailed]: 'Thông tin nhập chưa hợp lệ.',
   [ErrorCode.ServiceUnavailable]: 'Dịch vụ đang tạm gián đoạn. Thử lại sau ít phút.',
+  [ErrorCode.VersionConflict]: 'Dữ liệu vừa được người khác thay đổi. Tải lại rồi thử lại.',
+  [ErrorCode.InvalidTransition]: 'Không thể chuyển sang trạng thái đó từ trạng thái hiện tại.',
+  [ErrorCode.AlertsStillFiring]:
+    'Vẫn còn alert đang bắn. Xác nhận nếu bạn vẫn muốn đánh dấu đã xử lý.',
 };
 
 const FALLBACK = 'Đã có lỗi xảy ra. Thử lại sau.';

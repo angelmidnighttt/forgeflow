@@ -42,6 +42,12 @@ export const ErrorCode = {
   OriginNotAllowed: 'ORIGIN_NOT_ALLOWED',
   NotFound: 'NOT_FOUND',
   Conflict: 'CONFLICT',
+  /** The incident changed since it was read (its version): read it again and retry. */
+  VersionConflict: 'VERSION_CONFLICT',
+  /** That status change is not allowed from the incident's current status. */
+  InvalidTransition: 'INVALID_TRANSITION',
+  /** Alerts of the incident still fire: resolving it needs `confirm: true`. */
+  AlertsStillFiring: 'ALERTS_STILL_FIRING',
   /** The request body is over the limit (2 MB). */
   PayloadTooLarge: 'PAYLOAD_TOO_LARGE',
   RateLimited: 'RATE_LIMITED',

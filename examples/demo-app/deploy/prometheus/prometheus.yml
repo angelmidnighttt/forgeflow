@@ -1,7 +1,6 @@
-# Scrapes the demo app's two environments (their OpenTelemetry metrics on :9464) and sends the
-# alerts of alerts.yml to Alertmanager. The `service` and `environment` labels go on every alert:
-# ForgeFlow's label rules map service=demo-app to the project, and environment picks its
-# environment.
+# Scrapes the demo app (its OpenTelemetry metrics on :9464) and sends the alerts of alerts.yml to
+# Alertmanager. The `service` and `environment` labels go on every alert: ForgeFlow's label rules
+# map service=demo-app to the project, and environment picks its environment.
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
@@ -17,11 +16,7 @@ alerting:
 scrape_configs:
   - job_name: demo-app
     static_configs:
-      - targets: ['demo-staging:9464']
-        labels:
-          service: demo-app
-          environment: staging
-      - targets: ['demo-production:9464']
+      - targets: ['demo:9464']
         labels:
           service: demo-app
           environment: production

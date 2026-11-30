@@ -3,8 +3,9 @@
 # (bootstrap.sh writes it) is
 #   restrict,command="/usr/local/bin/forgeflow-demo-deploy" ssh-ed25519 …
 # The workflow sends
-#   deploy <staging|production> <version> <registry-user>
-# with its registry token on stdin. <version> is the image tag (the commit's short SHA).
+#   deploy <version> <registry-user>
+# with its registry token on stdin. <version> is the image tag (the commit's short SHA). The
+# server runs one environment of the demo app, production.
 # Run by hand as the demo-deploy user with SSH_ORIGINAL_COMMAND set the same way.
 set -euo pipefail
 
@@ -18,12 +19,10 @@ refuse() {
 step() { printf '==> %s\n' "$*"; }
 
 read -r -a words <<< "${SSH_ORIGINAL_COMMAND:-}"
-[[ ${#words[@]} -eq 4 && ${words[0]} == deploy ]] ||
-  refuse "expected 'deploy <staging|production> <version> <registry-user>'"
-environment=${words[1]}
-version=${words[2]}
-registry_user=${words[3]}
-[[ $environment =~ ^(staging|production)$ ]] || refuse "unknown environment: $environment"
+[[ ${#words[@]} -eq 3 && ${words[0]} == deploy ]] ||
+  refuse "expected 'deploy <version> <registry-user>'"
+version=${words[1]}
+registry_user=${words[2]}
 [[ $version =~ ^[0-9a-f]{7,40}$ ]] || refuse "not a commit SHA: $version"
 [[ $registry_user =~ ^[A-Za-z0-9][A-Za-z0-9-]*(\[bot\])?$ ]] || refuse 'bad registry user'
 
@@ -52,32 +51,23 @@ image=$(set -a && . "$root/.env" && printf '%s' "${DEMO_IMAGE:-ghcr.io/angelmidn
 step "Pulling $image:$version"
 docker pull --quiet "$image:$version" > /dev/null
 
-# versions.env holds what runs in each environment; the first deploy puts this version in both.
-versions="$root/versions.env"
-touch "$versions"
-upper=${environment^^}
-other=$([[ $environment == staging ]] && echo PRODUCTION || echo STAGING)
-{
-  grep -v "^${upper}_VERSION=" "$versions" || true
-  echo "${upper}_VERSION=$version"
-} > "$versions.new"
-grep -q "^${other}_VERSION=" "$versions.new" || echo "${other}_VERSION=$version" >> "$versions.new"
-mv "$versions.new" "$versions"
+# What runs now, for compose (and for a look by hand).
+printf 'DEMO_VERSION=%s\n' "$version" > "$root/version.env"
 
 compose() {
-  docker compose --project-name forgeflow-demo --env-file "$root/.env" --env-file "$versions" \
+  docker compose --project-name forgeflow-demo --env-file "$root/.env" --env-file "$root/version.env" \
     -f "$root/repo/deploy/compose.yml" "$@"
 }
 
-step "Switching $environment to $version"
-compose up --detach --wait --wait-timeout 120 "demo-$environment"
+step "Switching to $version"
+compose up --detach --wait --wait-timeout 120 demo
 
 step 'Monitoring and traffic'
 compose up --detach --remove-orphans traffic prometheus alertmanager
 # Their configuration files may have changed with this checkout.
 compose kill --signal HUP prometheus alertmanager > /dev/null
 
-step 'Public addresses'
+step 'Public address'
 install -m 0644 "$root/repo/deploy/demo.caddy" "$sites/demo.caddy"
 caddy=$(docker ps --quiet --filter label=com.docker.compose.project=forgeflow \
   --filter label=com.docker.compose.service=caddy)
@@ -89,4 +79,4 @@ fi
 # Images of earlier versions stay a week, for a quick rollback.
 docker image prune --all --force --filter 'until=168h' \
   --filter 'label=org.opencontainers.image.title=forgeflow-demo-app' > /dev/null
-step "Deployed $version to $environment"
+step "Deployed $version"

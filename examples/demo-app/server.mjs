@@ -2,7 +2,7 @@
 // ones you see in ForgeFlow. Node 22; its only dependencies are OpenTelemetry's.
 //
 //   APP_VERSION       what is deployed (the image tag), shown at / and /health
-//   DEPLOY_ENVIRONMENT  where it runs (staging, production…), on its metrics
+//   DEPLOY_ENVIRONMENT  where it runs (production…), on its metrics
 //   PORT              default 8080
 //   METRICS_PORT      Prometheus endpoint (/metrics), default 9464; 0 turns metrics off
 //   FAULT_ERROR_RATE  0–1: share of requests to / answered 500, to stage an incident

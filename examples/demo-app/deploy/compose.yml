@@ -1,45 +1,30 @@
-# The demo app on the ForgeFlow staging server: its staging and production, the traffic that
-# keeps them busy, and the monitoring that turns their trouble into ForgeFlow incidents
-# (Prometheus scrapes the apps' OpenTelemetry metrics; its alerts go through Alertmanager to
-# ForgeFlow's alert webhook). ForgeFlow itself is not monitored here.
+# The demo app on the ForgeFlow server: the app (its production, the one environment the server
+# runs), the traffic that keeps it busy, and the monitoring that turns its trouble into ForgeFlow
+# incidents (Prometheus scrapes the app's OpenTelemetry metrics; its alerts go through
+# Alertmanager to ForgeFlow's alert webhook). ForgeFlow itself is not monitored here.
 #
-# Run by demo-deploy.sh with the settings in /opt/forgeflow-demo/.env and the deployed versions in
-# /opt/forgeflow-demo/versions.env. Memory limits keep the whole stack well under 1 GB.
+# Run by demo-deploy.sh with the settings in /opt/forgeflow-demo/.env and the deployed version in
+# /opt/forgeflow-demo/version.env. Memory limits keep the whole stack well under 1 GB.
 name: forgeflow-demo
 
-x-app: &app
-  image: ${DEMO_IMAGE:-ghcr.io/angelmidnighttt/forgeflow-demo-app}:${STAGING_VERSION:?}
-  restart: unless-stopped
-  mem_limit: 128m
-  read_only: true
-  security_opt: [no-new-privileges:true]
-
 services:
-  demo-staging:
-    <<: *app
+  demo:
+    image: ${DEMO_IMAGE:-ghcr.io/angelmidnighttt/forgeflow-demo-app}:${DEMO_VERSION:?}
+    restart: unless-stopped
+    mem_limit: 128m
+    read_only: true
+    security_opt: [no-new-privileges:true]
     environment:
-      APP_VERSION: ${STAGING_VERSION:?}
-      DEPLOY_ENVIRONMENT: staging
+      APP_VERSION: ${DEMO_VERSION:?}
+      DEPLOY_ENVIRONMENT: production
       ADMIN_TOKEN: ${ADMIN_TOKEN:?set ADMIN_TOKEN in .env}
     networks:
       demo: {}
       # ForgeFlow's network, where its Caddy reaches the app by this alias (demo.caddy).
       edge:
-        aliases: [forgeflow-demo-staging]
+        aliases: [forgeflow-demo]
 
-  demo-production:
-    <<: *app
-    image: ${DEMO_IMAGE:-ghcr.io/angelmidnighttt/forgeflow-demo-app}:${PRODUCTION_VERSION:?}
-    environment:
-      APP_VERSION: ${PRODUCTION_VERSION:?}
-      DEPLOY_ENVIRONMENT: production
-      ADMIN_TOKEN: ${ADMIN_TOKEN:?}
-    networks:
-      demo: {}
-      edge:
-        aliases: [forgeflow-demo-production]
-
-  # A few requests a second to each environment, so error rate and latency mean something.
+  # A few requests a second, so error rate and latency mean something.
   traffic:
     image: node:22-alpine
     restart: unless-stopped
@@ -47,7 +32,7 @@ services:
     read_only: true
     command: ['node', '/traffic.mjs']
     environment:
-      TARGETS: http://demo-staging:8080/,http://demo-production:8080/
+      TARGETS: http://demo:8080/
       REQUESTS_PER_SECOND: ${TRAFFIC_RPS:-4}
     volumes:
       - ./traffic.mjs:/traffic.mjs:ro

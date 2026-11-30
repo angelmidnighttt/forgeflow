@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepares the ForgeFlow staging server for the demo app, once (running it again is harmless).
+# Prepares the ForgeFlow server for the demo app, once (running it again is harmless).
 # As root, with the public half of the demo repository's CI deploy key:
 #   bash bootstrap.sh 'ssh-ed25519 AAAA… forgeflow-demo-app CI'
 # It sets up

@@ -1,13 +1,13 @@
-# Test, build the image, then deploy it to staging and then production on the server (over SSH,
-# where the CI key can only run forgeflow-demo-deploy: deploy/demo-deploy.sh). The deploy jobs
-# name an `environment:`, so GitHub records a Deployment for each: the ForgeFlow GitHub App shows
-# them on the project's Deployment page, next to this workflow's runs (CI), and links the recent
-# ones to the incidents that follow.
+# Test, build the image, then deploy it to production on the server (over SSH, where the CI key
+# can only run forgeflow-demo-deploy: deploy/demo-deploy.sh), and wait until the new version
+# answers. The deploy job names an `environment:`, so GitHub records a Deployment: the ForgeFlow
+# GitHub App shows it on the project's Deployment page, next to this workflow's runs (CI), and
+# links the recent ones to the incidents that follow.
 #
 # Repository settings: variables DEPLOY_SSH_HOST (the server) and SITE_HOST (ForgeFlow's host,
-# whose demo. and demo-staging. subdomains serve the app), secrets DEPLOY_SSH_KEY (the private half
-# of the key deploy/bootstrap.sh installs) and DEPLOY_SSH_KNOWN_HOSTS (ssh-keyscan of the server).
-# Without DEPLOY_SSH_HOST the deploy jobs only say so.
+# whose demo. subdomain serves the app), secrets DEPLOY_SSH_KEY (the private half of the key
+# deploy/bootstrap.sh installs) and DEPLOY_SSH_KNOWN_HOSTS (ssh-keyscan of the server). Without
+# DEPLOY_SSH_HOST the deploy job only says so.
 name: Build and deploy
 
 on:
@@ -62,26 +62,58 @@ jobs:
           tags: ${{ steps.tag.outputs.image }}
           build-args: APP_VERSION=${{ steps.tag.outputs.version }}
 
-  deploy-staging:
+  deploy:
     needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: read
-    uses: ./.github/workflows/deploy-to.yml
-    with:
-      environment: staging
-      version: ${{ needs.image.outputs.version }}
-      host-prefix: demo-staging
-    secrets: inherit
+    environment:
+      name: production
+      url: ${{ vars.SITE_HOST && format('https://demo.{0}', vars.SITE_HOST) || '' }}
+    env:
+      VERSION: ${{ needs.image.outputs.version }}
+      HOST: ${{ vars.DEPLOY_SSH_HOST }}
+    steps:
+      - name: No server configured
+        if: env.HOST == ''
+        run: echo "::notice::DEPLOY_SSH_HOST is not set; nothing deployed."
 
-  deploy-production:
-    needs: [image, deploy-staging]
-    permissions:
-      contents: read
-      packages: read
-    uses: ./.github/workflows/deploy-to.yml
-    with:
-      environment: production
-      version: ${{ needs.image.outputs.version }}
-      host-prefix: demo
-    secrets: inherit
+      - name: Set up SSH
+        if: env.HOST != ''
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+        run: |
+          install -d -m 0700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 0600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      # The forced command reads the registry token from stdin for this pull only; it expires
+      # with this job.
+      - name: Deploy ${{ needs.image.outputs.version }}
+        if: env.HOST != ''
+        env:
+          PORT: ${{ vars.DEPLOY_SSH_PORT || '22' }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s\n' "$REGISTRY_TOKEN" |
+            ssh -i ~/.ssh/deploy_key -p "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+              -o ServerAliveInterval=30 "demo-deploy@$HOST" "deploy $VERSION $GITHUB_ACTOR"
+
+      - name: It answers with the new version
+        if: env.HOST != '' && vars.SITE_HOST != ''
+        env:
+          URL: https://demo.${{ vars.SITE_HOST }}/health
+        run: |
+          for _ in $(seq 1 24); do
+            if curl -fsS --max-time 5 "$URL" | grep -q "\"version\":\"$VERSION\""; then
+              echo "$URL answers $VERSION"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::$URL does not answer version $VERSION"
+          exit 1

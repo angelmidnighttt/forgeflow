@@ -1,6 +1,6 @@
 # A deploy that GitHub does not track (no `environment:`), reported to ForgeFlow with a project
 # API token instead, the way a GitLab or Jenkins pipeline would. Needs the repository variable
-# FORGEFLOW_URL and the secret FORGEFLOW_TOKEN (README.md).
+# FORGEFLOW_URL (ForgeFlow's address) and the secret FORGEFLOW_TOKEN (a project API token).
 name: Reported deploy
 
 on:

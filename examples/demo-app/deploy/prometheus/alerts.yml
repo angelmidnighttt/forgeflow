@@ -1,0 +1,47 @@
+# What makes the demo app's trouble an incident. Thresholds are low on purpose, so a fault
+# staged with the app's admin endpoint fires within a couple of minutes:
+#   curl -X PUT https://demo.<host>/admin/fault -H 'Authorization: Bearer <ADMIN_TOKEN>' \
+#     -H 'Content-Type: application/json' -d '{"errorRate":0.3}'
+# (ADMIN_TOKEN is in /opt/forgeflow-demo/.env on the server; {"errorRate":0} ends it).
+groups:
+  - name: demo-app
+    rules:
+      - alert: DemoAppHighErrorRate
+        expr: |
+          sum by (service, environment) (
+            rate(http_server_request_duration_count{job="demo-app", http_route="/", http_response_status_code=~"5.."}[2m])
+          )
+          /
+          sum by (service, environment) (
+            rate(http_server_request_duration_count{job="demo-app", http_route="/"}[2m])
+          )
+          > 0.05
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'demo-app {{ $labels.environment }} fails {{ $value | humanizePercentage }} of requests'
+          description: 'More than 5% of requests to / answered 5xx over the last 2 minutes.'
+
+      - alert: DemoAppHighLatency
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le, service, environment) (
+              rate(http_server_request_duration_bucket{job="demo-app", http_route="/"}[2m])
+            )
+          ) > 0.5
+        for: 2m
+        labels:
+          severity: high
+        annotations:
+          summary: 'demo-app {{ $labels.environment }} is slow: p95 {{ $value | humanizeDuration }}'
+          description: 'The 95th percentile of request duration on / is above 500 ms.'
+
+      - alert: DemoAppDown
+        expr: up{job="demo-app"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'demo-app {{ $labels.environment }} does not answer'
+          description: 'Prometheus cannot scrape {{ $labels.instance }}.'

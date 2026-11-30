@@ -1,0 +1,94 @@
+# The demo app on the ForgeFlow staging server: its staging and production, the traffic that
+# keeps them busy, and the monitoring that turns their trouble into ForgeFlow incidents
+# (Prometheus scrapes the apps' OpenTelemetry metrics; its alerts go through Alertmanager to
+# ForgeFlow's alert webhook). ForgeFlow itself is not monitored here.
+#
+# Run by demo-deploy.sh with the settings in /opt/forgeflow-demo/.env and the deployed versions in
+# /opt/forgeflow-demo/versions.env. Memory limits keep the whole stack well under 1 GB.
+name: forgeflow-demo
+
+x-app: &app
+  image: ${DEMO_IMAGE:-ghcr.io/angelmidnighttt/forgeflow-demo-app}:${STAGING_VERSION:?}
+  restart: unless-stopped
+  mem_limit: 128m
+  read_only: true
+  security_opt: [no-new-privileges:true]
+
+services:
+  demo-staging:
+    <<: *app
+    environment:
+      APP_VERSION: ${STAGING_VERSION:?}
+      DEPLOY_ENVIRONMENT: staging
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?set ADMIN_TOKEN in .env}
+    networks:
+      demo: {}
+      # ForgeFlow's network, where its Caddy reaches the app by this alias (demo.caddy).
+      edge:
+        aliases: [forgeflow-demo-staging]
+
+  demo-production:
+    <<: *app
+    image: ${DEMO_IMAGE:-ghcr.io/angelmidnighttt/forgeflow-demo-app}:${PRODUCTION_VERSION:?}
+    environment:
+      APP_VERSION: ${PRODUCTION_VERSION:?}
+      DEPLOY_ENVIRONMENT: production
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?}
+    networks:
+      demo: {}
+      edge:
+        aliases: [forgeflow-demo-production]
+
+  # A few requests a second to each environment, so error rate and latency mean something.
+  traffic:
+    image: node:22-alpine
+    restart: unless-stopped
+    mem_limit: 64m
+    read_only: true
+    command: ['node', '/traffic.mjs']
+    environment:
+      TARGETS: http://demo-staging:8080/,http://demo-production:8080/
+      REQUESTS_PER_SECOND: ${TRAFFIC_RPS:-4}
+    volumes:
+      - ./traffic.mjs:/traffic.mjs:ro
+    networks: [demo]
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    mem_limit: 384m
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=1GB
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus_data:/prometheus
+    # Not published. To look at it: ssh -L 9090:<its container IP>:9090 root@<server>
+    # (docker inspect forgeflow-demo-prometheus-1 gives the IP).
+    networks: [demo]
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    restart: unless-stopped
+    mem_limit: 64m
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      # forgeflow-url and forgeflow-token: the ForgeFlow alert source's webhook URL and token.
+      - ${DEMO_ROOT:-/opt/forgeflow-demo}/secrets:/etc/alertmanager/secrets:ro
+      - alertmanager_data:/alertmanager
+    networks: [demo]
+
+networks:
+  demo: {}
+  edge:
+    external: true
+    name: ${FORGEFLOW_NETWORK:-forgeflow_default}
+
+volumes:
+  prometheus_data:
+  alertmanager_data:

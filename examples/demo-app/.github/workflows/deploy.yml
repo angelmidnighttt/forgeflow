@@ -1,6 +1,13 @@
-# Test, build the image, then "deploy" to staging and production. The deploy jobs name an
-# `environment:`, so GitHub records a Deployment for each: the ForgeFlow GitHub App shows them on
-# the project's Deployment page, next to this workflow's runs (CI).
+# Test, build the image, then deploy it to staging and then production on the server (over SSH,
+# where the CI key can only run forgeflow-demo-deploy: deploy/demo-deploy.sh). The deploy jobs
+# name an `environment:`, so GitHub records a Deployment for each: the ForgeFlow GitHub App shows
+# them on the project's Deployment page, next to this workflow's runs (CI), and links the recent
+# ones to the incidents that follow.
+#
+# Repository settings: variables DEPLOY_SSH_HOST (the server) and SITE_HOST (ForgeFlow's host,
+# whose demo. and demo-staging. subdomains serve the app), secrets DEPLOY_SSH_KEY (the private half
+# of the key deploy/bootstrap.sh installs) and DEPLOY_SSH_KNOWN_HOSTS (ssh-keyscan of the server).
+# Without DEPLOY_SSH_HOST the deploy jobs only say so.
 name: Build and deploy
 
 on:
@@ -23,6 +30,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+          cache: npm
+      - run: npm ci
       - run: npm test
 
   image:
@@ -32,7 +41,6 @@ jobs:
       contents: read
       packages: write
     outputs:
-      image: ${{ steps.tag.outputs.image }}
       version: ${{ steps.tag.outputs.version }}
     steps:
       - uses: actions/checkout@v5
@@ -56,24 +64,24 @@ jobs:
 
   deploy-staging:
     needs: image
-    runs-on: ubuntu-latest
-    environment:
-      name: staging
-    steps:
-      # Stands in for a real deploy (ssh + docker compose, kubectl…): the timing and the outcome
-      # are what ForgeFlow records.
-      - name: Deploy
-        run: |
-          echo "Deploying ${{ needs.image.outputs.image }} to staging"
-          sleep 10
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/deploy-to.yml
+    with:
+      environment: staging
+      version: ${{ needs.image.outputs.version }}
+      host-prefix: demo-staging
+    secrets: inherit
 
   deploy-production:
     needs: [image, deploy-staging]
-    runs-on: ubuntu-latest
-    environment:
-      name: production
-    steps:
-      - name: Deploy
-        run: |
-          echo "Deploying ${{ needs.image.outputs.image }} to production"
-          sleep 10
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/deploy-to.yml
+    with:
+      environment: production
+      version: ${{ needs.image.outputs.version }}
+      host-prefix: demo
+    secrets: inherit

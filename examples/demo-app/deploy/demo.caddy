@@ -1,0 +1,14 @@
+# The demo app's public addresses, served by ForgeFlow's Caddy (its Caddyfile imports this file
+# from /opt/forgeflow/caddy-sites). SITE_HOST is ForgeFlow's host, so on the staging server:
+# https://demo.<SITE_HOST> (production) and https://demo-staging.<SITE_HOST>.
+demo.{$SITE_HOST} {
+	header -Server
+	header X-Robots-Tag "noindex, nofollow"
+	reverse_proxy forgeflow-demo-production:8080
+}
+
+demo-staging.{$SITE_HOST} {
+	header -Server
+	header X-Robots-Tag "noindex, nofollow"
+	reverse_proxy forgeflow-demo-staging:8080
+}

@@ -1,0 +1,75 @@
+# One environment's deploy (called by deploy.yml): runs forgeflow-demo-deploy on the server, then
+# waits until the environment's public address answers with the new version.
+name: Deploy to an environment
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+      host-prefix:
+        description: The environment's subdomain of SITE_HOST (demo, demo-staging)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ vars.SITE_HOST && format('https://{0}.{1}', inputs.host-prefix, vars.SITE_HOST) || '' }}
+    env:
+      VERSION: ${{ inputs.version }}
+      ENVIRONMENT: ${{ inputs.environment }}
+      HOST: ${{ vars.DEPLOY_SSH_HOST }}
+    steps:
+      - name: No server configured
+        if: env.HOST == ''
+        run: echo "::notice::DEPLOY_SSH_HOST is not set; nothing deployed to $ENVIRONMENT."
+
+      - name: Set up SSH
+        if: env.HOST != ''
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+        run: |
+          install -d -m 0700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 0600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      # The forced command reads the registry token from stdin for this pull only; it expires
+      # with this job.
+      - name: Deploy ${{ inputs.version }} to ${{ inputs.environment }}
+        if: env.HOST != ''
+        env:
+          PORT: ${{ vars.DEPLOY_SSH_PORT || '22' }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s\n' "$REGISTRY_TOKEN" |
+            ssh -i ~/.ssh/deploy_key -p "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+              -o ServerAliveInterval=30 "demo-deploy@$HOST" "deploy $ENVIRONMENT $VERSION $GITHUB_ACTOR"
+
+      - name: It answers with the new version
+        if: env.HOST != '' && vars.SITE_HOST != ''
+        env:
+          URL: https://${{ inputs.host-prefix }}.${{ vars.SITE_HOST }}/health
+        run: |
+          for _ in $(seq 1 24); do
+            if curl -fsS --max-time 5 "$URL" | grep -q "\"version\":\"$VERSION\""; then
+              echo "$URL answers $VERSION"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::$URL does not answer version $VERSION"
+          exit 1

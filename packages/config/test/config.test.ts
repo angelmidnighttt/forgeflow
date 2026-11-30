@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from '@jest/globals';
@@ -57,8 +57,12 @@ describe('loadDotEnv', () => {
     const target: Record<string, string | undefined> = { A: 'already-set' };
     const file = loadDotEnv(nested, target);
 
-    expect(file).toBe(join(root, '.env'));
-    expect(target).toEqual({ A: 'already-set', B: 'from-file' });
+    try {
+      expect(file).toBe(join(root, '.env'));
+      expect(target).toEqual({ A: 'already-set', B: 'from-file' });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('does nothing in production', () => {

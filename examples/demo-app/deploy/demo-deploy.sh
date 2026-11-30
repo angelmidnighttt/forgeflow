@@ -10,7 +10,7 @@
 set -euo pipefail
 
 root=${DEMO_ROOT:-/opt/forgeflow-demo}
-sites=${CADDY_SITES_DIR:-/opt/forgeflow/caddy-sites}
+sites=${CADDY_SITES_DIR:-/opt/caddy-sites}
 
 refuse() {
   echo "refused: $*" >&2
@@ -64,8 +64,13 @@ compose up --detach --wait --wait-timeout 120 demo
 
 step 'Monitoring and traffic'
 compose up --detach --remove-orphans traffic prometheus alertmanager
-# Their configuration files may have changed with this checkout.
-compose kill --signal HUP prometheus alertmanager > /dev/null
+# Prometheus and Alertmanager read their configuration when they start: restart them when this
+# checkout changed it (not on the first deploy, which just started them with it).
+config=$(cat "$root"/repo/deploy/prometheus/* "$root"/repo/deploy/alertmanager/* | sha256sum | cut -d' ' -f1)
+if [[ -f $root/monitoring.sha256 && $(< "$root/monitoring.sha256") != "$config" ]]; then
+  compose restart prometheus alertmanager > /dev/null
+fi
+printf '%s\n' "$config" > "$root/monitoring.sha256"
 
 step 'Public address'
 install -m 0644 "$root/repo/deploy/demo.caddy" "$sites/demo.caddy"

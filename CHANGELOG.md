@@ -13,7 +13,7 @@ Mọi thay đổi đáng chú ý của ForgeFlow được ghi ở đây. Định
 - **Cập nhật trực tiếp**: `GET /api/v1/organizations/:orgId/stream` (Server-Sent Events, header Bearer); trang Incident, chi tiết incident và Tổng quan tự cập nhật.
 - Web: trang **Incident**, chi tiết incident, trang **Cảnh báo** (nguồn alert kèm đoạn cấu hình Alertmanager để chép, quy tắc gắn alert, email thông báo, alert chưa gắn); thẻ incident đang mở ở Tổng quan.
 - `guides/alerts.md`. `examples/demo-app`: metrics OpenTelemetry cho Prometheus, đổi lỗi giả lập lúc chạy (`PUT /admin/fault`), stack Prometheus + Alertmanager và deploy thật lên server qua SSH (`deploy/`).
-- Server: Caddy nạp thêm site file của app khác trên server (`/opt/forgeflow/caddy-sites/*.caddy`) và được reload sau mỗi lần deploy.
+- Server: Caddy nạp thêm site file của app khác trên server (`/opt/caddy-sites/*.caddy`) và được reload sau mỗi lần deploy.
 
 ### Thay đổi
 

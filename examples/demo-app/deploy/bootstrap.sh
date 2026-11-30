@@ -6,7 +6,7 @@
 # - a "demo-deploy" user whose key can only run forgeflow-demo-deploy (demo-deploy.sh);
 # - /opt/forgeflow-demo: a clone of this repository, .env (the admin token of /admin/fault) and
 #   secrets/ (the ForgeFlow alert source's URL and token: set-alert-source.sh writes them);
-# - /opt/forgeflow/caddy-sites, where demo.caddy goes for ForgeFlow's Caddy.
+# - /opt/caddy-sites, where demo.caddy goes for ForgeFlow's Caddy.
 # ForgeFlow must already run on the server (its Docker network and Caddy).
 set -euo pipefail
 
@@ -22,7 +22,7 @@ public_key=${1:?usage: bootstrap.sh '<CI public key>'}
 
 root=${DEMO_ROOT:-/opt/forgeflow-demo}
 repo_url=${DEMO_REPO_URL:-https://github.com/angelmidnighttt/forgeflow-demo-app.git}
-sites=${CADDY_SITES_DIR:-/opt/forgeflow/caddy-sites}
+sites=${CADDY_SITES_DIR:-/opt/caddy-sites}
 
 docker network inspect forgeflow_default > /dev/null ||
   {
@@ -55,7 +55,10 @@ done
 
 install -d -o root -g docker -m 2775 "$sites"
 
-install -o root -g root -m 0755 "$root/repo/deploy/demo-deploy.sh" /usr/local/bin/forgeflow-demo-deploy
+# From the latest commit, not the checkout of the last deploy (git runs as the repository's owner).
+runuser -u demo-deploy -- git -C "$root/repo" show origin/HEAD:deploy/demo-deploy.sh \
+  > /usr/local/bin/forgeflow-demo-deploy
+chmod 0755 /usr/local/bin/forgeflow-demo-deploy
 
 install -d -o demo-deploy -g demo-deploy -m 0700 /home/demo-deploy/.ssh
 printf 'restrict,command="/usr/local/bin/forgeflow-demo-deploy" %s\n' "$public_key" \

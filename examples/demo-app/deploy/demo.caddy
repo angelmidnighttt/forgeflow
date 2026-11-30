@@ -1,5 +1,5 @@
 # The demo app's public address, served by ForgeFlow's Caddy (its Caddyfile imports this file
-# from /opt/forgeflow/caddy-sites). SITE_HOST is ForgeFlow's host, so the app answers at
+# from /opt/caddy-sites). SITE_HOST is ForgeFlow's host, so the app answers at
 # https://demo.<SITE_HOST>.
 demo.{$SITE_HOST} {
 	header -Server

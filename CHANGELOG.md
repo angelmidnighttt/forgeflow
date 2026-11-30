@@ -4,6 +4,17 @@ Mọi thay đổi đáng chú ý của ForgeFlow được ghi ở đây. Định
 
 ## [Unreleased]
 
+### Thêm
+
+- **Nguồn alert**: integration loại Alertmanager hoặc webhook chung, mỗi nguồn một token bearer (hiện một lần, đổi được). `POST /api/v1/webhooks/alertmanager/:id` nhận payload webhook của Alertmanager, `POST /api/v1/webhooks/alerts/:id` nhận định dạng JSON đơn giản; token sai, thiếu hay nguồn lạ đều trả cùng `401`; gửi lại cùng thông báo chỉ tính một lần; xử lý trong worker (`alerts.received`).
+- **Quy tắc gắn alert** theo label vào project (environment theo quy tắc hoặc theo label `environment` / `env` / `namespace`); alert không khớp quy tắc nằm trong danh sách "Alert chưa gắn" và không mở incident.
+- **Incident**: một incident đang mở cho mỗi project, environment và tên alert (alert storm vào cùng một incident); mở tay được; open → investigating → mitigating → resolved với khoá lạc quan theo `version`; nhận xử lý, gán người, ghi chú; timeline gồm alert, deploy trong 60 phút trước đó, thay đổi; không tự resolve: khi mọi alert đã hết chỉ gợi ý, resolve lúc alert còn bắn cần xác nhận.
+- **Email thông báo** theo quy tắc (phạm vi project / environment, mức độ tối thiểu, người nhận là thành viên) khi incident mở và khi đã xử lý; gửi qua outbox có thử lại; tối đa 10 email mỗi người trong 10 phút, vượt thì ghi là không gửi.
+- **Cập nhật trực tiếp**: `GET /api/v1/organizations/:orgId/stream` (Server-Sent Events, header Bearer); trang Incident, chi tiết incident và Tổng quan tự cập nhật.
+- Web: trang **Incident**, chi tiết incident, trang **Cảnh báo** (nguồn alert kèm đoạn cấu hình Alertmanager để chép, quy tắc gắn alert, email thông báo, alert chưa gắn); thẻ incident đang mở ở Tổng quan.
+- `guides/alerts.md`. `examples/demo-app`: metrics OpenTelemetry cho Prometheus, đổi lỗi giả lập lúc chạy (`PUT /admin/fault`), stack Prometheus + Alertmanager và deploy thật lên server qua SSH (`deploy/`).
+- Staging: Caddy nạp thêm site file của app khác trên server (`/opt/forgeflow/caddy-sites/*.caddy`) và được reload sau mỗi lần deploy.
+
 ### Sửa
 
 - Danh sách deployment, nhật ký hoạt động và webhook gần đây đọc theo index thay vì sắp xếp mọi dòng: thứ tự của index (Drizzle mặc định `NULLS LAST`) không khớp `ORDER BY … DESC`. Với 200.000 deployment trong một project, một trang từ 25 ms còn 0,1 ms. Migration 0022 tạo lại 3 index.

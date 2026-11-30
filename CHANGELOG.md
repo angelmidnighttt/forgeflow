@@ -2,6 +2,15 @@
 
 Mọi thay đổi đáng chú ý của ForgeFlow được ghi ở đây. Định dạng theo [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/).
 
+## [Unreleased]
+
+### Sửa
+
+- Danh sách deployment, nhật ký hoạt động và webhook gần đây đọc theo index thay vì sắp xếp mọi dòng: thứ tự của index (Drizzle mặc định `NULLS LAST`) không khớp `ORDER BY … DESC`. Với 200.000 deployment trong một project, một trang từ 25 ms còn 0,1 ms. Migration 0022 tạo lại 3 index.
+- Trang web gửi kèm `Content-Security-Policy` có nonce: script chỉ chạy khi mang nonce của request, chặn script bị chèn vào trang. Mọi trang được render theo request.
+- Api không còn header `X-Powered-By: Express`.
+- Body không phải JSON được trả lời đúng envelope lỗi (có `requestId`, không lộ câu báo của parser); body quá 2 MB trả `413 PAYLOAD_TOO_LARGE` thay vì mã `INTERNAL_ERROR`.
+
 ## [v0.2] — 2026-11-27
 
 GitHub App và theo dõi deployment: mỗi project có một dòng thời gian deploy và lần chạy CI, lấy từ GitHub hoặc do pipeline bất kỳ báo lên qua API.

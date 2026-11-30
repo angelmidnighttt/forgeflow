@@ -9,7 +9,7 @@
 #
 # From a machine that can already SSH in as root with a key:
 #   ssh root@<server> "SITE_HOST=<ip-with-dashes>.sslip.io DEPLOY_PUBLIC_KEY='$(cat <key>.pub)' bash -s" \
-#     < infra/staging/scripts/bootstrap.sh
+#     < infra/production/scripts/bootstrap.sh
 set -euo pipefail
 
 step() { printf '\n==> %s\n' "$*"; }
@@ -25,7 +25,7 @@ main() {
   local deploy_key=${DEPLOY_PUBLIC_KEY:?set DEPLOY_PUBLIC_KEY to the CI deploy public key}
   local repo_url=${REPO_URL:-https://github.com/angelmidnighttt/forgeflow.git}
   local root=/opt/forgeflow
-  local scripts=infra/staging/scripts
+  local scripts=infra/production/scripts
   local host_pattern='^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
   local key_pattern='^ssh-ed25519 [A-Za-z0-9+/]+=*( [[:print:]]*)?$'
 
@@ -145,9 +145,13 @@ EOF
   runuser -u deploy -- git -C "$root/repo" show "origin/HEAD:$scripts/forgeflow-deploy.sh" \
     > /usr/local/bin/forgeflow-deploy
   chmod 0755 /usr/local/bin/forgeflow-deploy
+  # The scripts were in infra/staging before the server became production: a rollback to such a
+  # version still finds them.
   cat > /usr/local/bin/forgeflow-compose << EOF
 #!/bin/sh
-exec bash $root/repo/$scripts/compose.sh "\$@"
+dir=$root/repo/infra/production
+[ -d "\$dir" ] || dir=$root/repo/infra/staging
+exec bash "\$dir/scripts/compose.sh" "\$@"
 EOF
   chmod 0755 /usr/local/bin/forgeflow-compose
 
@@ -157,7 +161,7 @@ EOF
   else
     (
       umask 077
-      runuser -u deploy -- git -C "$root/repo" show origin/HEAD:infra/staging/.env.example |
+      runuser -u deploy -- git -C "$root/repo" show origin/HEAD:infra/production/.env.example |
         sed -e "s|^SITE_HOST=.*|SITE_HOST=$site_host|" \
           -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -hex 32)|" \
           -e "s|^APP_DB_PASSWORD=.*|APP_DB_PASSWORD=$(openssl rand -hex 32)|" \
@@ -170,9 +174,11 @@ EOF
     echo "Created $root/.env with new secrets."
   fi
 
+  # Like forgeflow-compose, it finds the scripts of the version checked out (infra/staging before
+  # the server became production).
   cat > /etc/cron.d/forgeflow-backup << EOF
 # Daily dump of the ForgeFlow database at 03:00 server time ($scripts/backup.sh).
-0 3 * * * deploy bash $root/repo/$scripts/backup.sh >> $root/backups/backup.log 2>&1
+0 3 * * * deploy d=$root/repo/infra/production; [ -d "\$d" ] || d=$root/repo/infra/staging; bash "\$d/scripts/backup.sh" >> $root/backups/backup.log 2>&1
 EOF
   chmod 0644 /etc/cron.d/forgeflow-backup
 

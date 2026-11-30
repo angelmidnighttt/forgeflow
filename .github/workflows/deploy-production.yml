@@ -1,7 +1,7 @@
-name: Deploy to staging
+name: Deploy to production
 
 # CI calls this after it pushed a commit's images; run it by hand with an earlier commit to roll
-# back. The server side is infra/staging (README.md there explains the secrets and variables).
+# back. The server side is infra/production (README.md there explains the secrets and variables).
 on:
   workflow_call:
     inputs:
@@ -21,7 +21,7 @@ permissions:
   packages: read
 
 concurrency:
-  group: deploy-staging
+  group: deploy-production
   cancel-in-progress: false
 
 jobs:
@@ -30,8 +30,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
-      name: staging
-      url: ${{ vars.STAGING_URL }}
+      name: production
+      url: ${{ vars.PRODUCTION_URL }}
     env:
       VERSION: ${{ inputs.version }}
     steps:
@@ -66,7 +66,7 @@ jobs:
 
       - name: The site answers with the new version
         env:
-          URL: ${{ vars.STAGING_URL }}
+          URL: ${{ vars.PRODUCTION_URL }}
         run: |
           for _ in $(seq 1 24); do
             if curl -fsS --max-time 5 "$URL/api/v1/health" | grep -q "\"version\":\"$VERSION\""; then

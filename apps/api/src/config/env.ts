@@ -106,7 +106,7 @@ export const apiEnvSchema = baseEnvSchema
     GITHUB_API_URL: z.url().default('https://api.github.com'),
 
     /**
-     * The GitHub App that reports deployments (infra/staging/README.md, "GitHub App"). Its
+     * The GitHub App that reports deployments (infra/production/README.md, "GitHub App"). Its
      * webhook URL is <APP_ORIGIN>/api/v1/webhooks/github and its setup URL, with "Request user
      * authorization (OAuth) during installation" on, <APP_ORIGIN>/api/v1/github/setup.
      */

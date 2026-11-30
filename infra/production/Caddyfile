@@ -9,7 +9,7 @@
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
-		# Staging: keep it out of search engines. Remove for production.
+		# Not launched yet (Phase 11): keep it out of search engines until then.
 		X-Robots-Tag "noindex, nofollow"
 		-Server
 	}

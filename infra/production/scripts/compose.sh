@@ -7,7 +7,7 @@
 set -euo pipefail
 
 root=${FORGEFLOW_ROOT:-/opt/forgeflow}
-staging_dir=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)
+server_dir=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)
 
 # deploy.sh sets the version it deploys; otherwise use the one running now.
 if [[ -z ${FORGEFLOW_VERSION:-} && -f $root/deployed-version ]]; then
@@ -16,4 +16,4 @@ fi
 export FORGEFLOW_VERSION=${FORGEFLOW_VERSION:-none}
 
 exec docker compose --project-name "${FORGEFLOW_PROJECT:-forgeflow}" \
-  --env-file "$root/.env" -f "$staging_dir/compose.yml" "$@"
+  --env-file "$root/.env" -f "$server_dir/compose.yml" "$@"

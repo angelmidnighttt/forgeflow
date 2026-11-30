@@ -42,5 +42,9 @@ git -C "$root/repo" checkout --quiet --detach "$version"
 # Keep going when CI cancels the job or the connection drops: stopping halfway through would leave
 # a half-switched release. The full log stays in deploy.log.
 trap '' HUP PIPE
-bash "$root/repo/infra/staging/scripts/deploy.sh" "$version" 2>&1 |
+# The scripts were in infra/staging before the server became production; an older version (a
+# rollback) still has them there.
+scripts="$root/repo/infra/production/scripts"
+[[ -d $scripts ]] || scripts="$root/repo/infra/staging/scripts"
+bash "$scripts/deploy.sh" "$version" 2>&1 |
   tee --output-error=warn-nopipe -a "$root/deploy.log"

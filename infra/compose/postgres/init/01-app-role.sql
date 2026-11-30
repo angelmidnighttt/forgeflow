@@ -6,7 +6,7 @@
 -- - development: Postgres runs this file when the volume is created; for an existing volume run
 --   `npm run db:app-role` (`npm run dev` does it on every start);
 -- - CI runs it before migrating;
--- - servers (infra/staging) run it on every deploy, with the password from the server's .env.
+-- - servers (infra/production) run it on every deploy, with the password from the server's .env.
 \getenv app_password FORGEFLOW_APP_DB_PASSWORD
 \if :{?app_password}
 \else

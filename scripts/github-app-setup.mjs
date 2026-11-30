@@ -4,7 +4,7 @@
 // with a one-time code, which buys the App's ID, private key, webhook secret and OAuth client.
 // Nothing secret is printed.
 //
-// Staging (writes /opt/forgeflow/.env on the server over SSH, root login):
+// The server (writes /opt/forgeflow/.env on it over SSH, root login):
 //   npm run github:app -- --origin https://<HOST> --ssh root@<IP> [--deploy]
 // Local (GitHub reaches your machine's webhook through a tunnel):
 //   npm run github:app -- --origin http://localhost:3000 --env-file .env \
@@ -230,7 +230,7 @@ mv "$next" "$f"
 echo "Updated $f: ${Object.keys(values).join(', ')}"
 ${
   deploy
-    ? `cd /opt/forgeflow && runuser -u deploy -- bash /opt/forgeflow/repo/infra/staging/scripts/deploy.sh "$(cat /opt/forgeflow/deployed-version)"`
+    ? `cd /opt/forgeflow && runuser -u deploy -- bash /opt/forgeflow/repo/infra/production/scripts/deploy.sh "$(cat /opt/forgeflow/deployed-version)"`
     : ''
 }
 `;
@@ -296,7 +296,7 @@ async function main() {
   }
   const githubUrl = httpUrl(opts['github-url'], '--github-url');
   const apiUrl = httpUrl(opts['api-url'], '--api-url');
-  const name = opts.name ?? (opts.ssh ? 'ForgeFlow Staging' : 'ForgeFlow Dev');
+  const name = opts.name ?? (opts.ssh ? 'ForgeFlow' : 'ForgeFlow Dev');
 
   const state = randomBytes(24).toString('base64url');
   let resolveDone;
@@ -389,7 +389,7 @@ async function main() {
     );
     if (opts.ssh && !opts.deploy) {
       console.log(
-        'Next: deploy again so ForgeFlow reads the settings (infra/staging/README.md, "Đổi .env").',
+        'Next: deploy again so ForgeFlow reads the settings (infra/production/README.md, "Đổi .env").',
       );
     } else if (!opts.ssh) {
       console.log('Next: restart npm run dev.');

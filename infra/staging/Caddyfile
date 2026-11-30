@@ -22,3 +22,7 @@
 		reverse_proxy web:3000
 	}
 }
+
+# Other sites on this server (the demo app ForgeFlow watches, …): each drops a *.caddy file into
+# /opt/forgeflow/caddy-sites and reloads Caddy. None is fine.
+import /etc/caddy/sites/*.caddy

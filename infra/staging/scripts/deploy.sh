@@ -38,6 +38,11 @@ step "Switching to $FORGEFLOW_VERSION"
 compose up --detach --wait --wait-timeout 180 --remove-orphans
 printf '%s\n' "$FORGEFLOW_VERSION" > "$root/deployed-version"
 
+# Caddy keeps the config it started with: a changed Caddyfile (or site file) needs a reload. A
+# site file that does not load only gets a warning; ForgeFlow itself is already switched.
+compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile ||
+  echo 'warning: Caddy did not reload its configuration; it keeps the previous one' >&2
+
 # ForgeFlow images of earlier versions stay a week, for a quick rollback; after that a rollback
 # pulls them again from the registry.
 for app in api web; do

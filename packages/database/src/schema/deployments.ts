@@ -89,7 +89,12 @@ export const deployments = pgTable(
     }).onDelete('cascade'),
     unique('deployments_organization_id_key').on(t.organizationId, t.id),
     uniqueIndex('deployments_source_key').on(t.projectId, t.source, t.kind, t.externalId),
-    index('deployments_project_created_idx').on(t.projectId, t.createdAt.desc(), t.id.desc()),
+    // Newest first, as the list reads them (DESC NULLS FIRST, see audit_logs).
+    index('deployments_project_created_idx').on(
+      t.projectId,
+      t.createdAt.desc().nullsFirst(),
+      t.id.desc().nullsFirst(),
+    ),
     check('deployments_status_check', sql`${t.status} IN (${sqlList(DEPLOYMENT_STATUSES)})`),
     check('deployments_source_check', sql`${t.source} IN (${sqlList(DEPLOYMENT_SOURCES)})`),
     check('deployments_kind_check', sql`${t.kind} IN (${sqlList(DEPLOYMENT_KINDS)})`),

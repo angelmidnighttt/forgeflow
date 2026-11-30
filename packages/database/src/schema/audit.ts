@@ -42,10 +42,12 @@ export const auditLogs = pgTable(
       .default(sql`clock_timestamp()`),
   },
   (t) => [
+    // DESC NULLS FIRST is what `ORDER BY … DESC` means; Drizzle's desc() alone adds NULLS LAST,
+    // and the planner then sorts every row of the organization instead of reading the index.
     index('audit_logs_organization_created_idx').on(
       t.organizationId,
-      t.createdAt.desc(),
-      t.id.desc(),
+      t.createdAt.desc().nullsFirst(),
+      t.id.desc().nullsFirst(),
     ),
     index('audit_logs_actor_user_id_idx').on(t.actorUserId),
     check('audit_logs_actor_type_check', sql`${t.actorType} IN (${sqlList(AUDIT_ACTOR_TYPES)})`),

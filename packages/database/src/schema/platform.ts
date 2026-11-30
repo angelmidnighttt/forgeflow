@@ -86,7 +86,10 @@ export const webhookDeliveries = pgTable(
   },
   (t) => [
     uniqueIndex('webhook_deliveries_provider_delivery_key').on(t.provider, t.deliveryId),
-    index('webhook_deliveries_integration_received_idx').on(t.integrationId, t.receivedAt.desc()),
+    index('webhook_deliveries_integration_received_idx').on(
+      t.integrationId,
+      t.receivedAt.desc().nullsFirst(),
+    ),
   ],
 );
 

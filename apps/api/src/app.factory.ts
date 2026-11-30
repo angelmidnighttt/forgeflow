@@ -25,6 +25,8 @@ export async function createApp(
   );
   // GitHub webhook payloads go beyond the default 100 kB.
   app.useBodyParser('json', { limit: '2mb' });
+  // Express announces itself in X-Powered-By; nobody needs to know what serves the api.
+  app.disable('x-powered-by');
   app.useLogger(app.get(Logger));
   // Without it, X-Forwarded-For is ignored and req.ip is the address of the TCP peer.
   if (env.TRUST_PROXY !== undefined) app.set('trust proxy', env.TRUST_PROXY);

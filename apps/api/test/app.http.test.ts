@@ -62,6 +62,8 @@ describe('api HTTP behaviour', () => {
     expect(res.body).toEqual({
       data: { status: 'ok', version: 'test-1', uptimeSeconds: expect.any(Number) },
     });
+    // No X-Powered-By: Express (what serves the api is nobody's business).
+    expect(res.headers['x-powered-by']).toBeUndefined();
   });
 
   it('GET /api/v1/ready returns 503 when the database is unreachable', async () => {

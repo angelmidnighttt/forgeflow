@@ -320,6 +320,7 @@ describe('alerts to incidents', () => {
       externalId: randomUUID(),
       environmentName: 'production',
       version: 'v1.4.2',
+      sha: 'e67eaca6465d084893a2d6536b237faace6ae138',
       status: 'success',
       statusAt: new Date(),
       createdAt: new Date(Date.now() - 10 * 60_000),
@@ -346,7 +347,11 @@ describe('alerts to incidents', () => {
     });
     const full = await detail(s, incident!.id);
     expect(full.timeline.map((e) => e.type)).toEqual(['opened', 'deployment']);
-    expect(full.timeline[1]?.data).toMatchObject({ version: 'v1.4.2', environment: 'production' });
+    expect(full.timeline[1]?.data).toMatchObject({
+      version: 'v1.4.2',
+      sha: 'e67eaca',
+      environment: 'production',
+    });
     expect(full.alertList).toEqual([expect.objectContaining({ incidentId: incident!.id })]);
 
     // The same alert name in another environment is another incident.

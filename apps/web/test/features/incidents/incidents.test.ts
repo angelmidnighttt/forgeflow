@@ -55,6 +55,18 @@ describe('describeIncidentEvent', () => {
     expect(describeIncidentEvent({ type: 'alerts.firing', data: { count: 99 } })).toBe(
       'Thêm 99 alert cùng loại đang bắn',
     );
+    expect(
+      describeIncidentEvent({
+        type: 'deployment',
+        data: { version: 'main', sha: 'e67eaca', environment: 'production' },
+      }),
+    ).toBe('Deploy main (e67eaca) lên production trước khi incident bắt đầu');
+    expect(
+      describeIncidentEvent({
+        type: 'deployment',
+        data: { version: 'e67eaca', sha: 'e67eaca', environment: 'production' },
+      }),
+    ).toBe('Deploy e67eaca lên production trước khi incident bắt đầu');
     expect(describeIncidentEvent({ type: 'something.new', data: {} })).toBe('something.new');
   });
 });

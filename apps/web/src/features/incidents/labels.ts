@@ -86,8 +86,10 @@ export function describeIncidentEvent(event: Pick<IncidentEvent, 'type' | 'data'
   switch (event.type) {
     case 'opened':
       return d.alert ? `Mở từ alert ${alertName(d)}` : 'Mở incident';
-    case 'deployment':
-      return `Deploy ${str(d, 'version')} lên ${str(d, 'environment')} trước khi incident bắt đầu`;
+    case 'deployment': {
+      const sha = typeof d.sha === 'string' && d.sha !== d.version ? ` (${d.sha})` : '';
+      return `Deploy ${str(d, 'version')}${sha} lên ${str(d, 'environment')} trước khi incident bắt đầu`;
+    }
     case 'alerts.firing':
       return `Thêm ${num(d, 'count')} alert cùng loại đang bắn`;
     case 'alerts.resolved':

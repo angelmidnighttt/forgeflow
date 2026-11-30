@@ -196,6 +196,8 @@ export class IncidentsService {
       await this.event(tx, incident, 'deployment', null, {
         deploymentId: d.id,
         version: d.version ?? d.sha?.slice(0, 7) ?? null,
+        // A GitHub deployment of a branch has the branch as its version: the commit tells which.
+        sha: d.sha?.slice(0, 7) ?? null,
         status: d.status,
         environment: d.environmentName,
         creator: d.creator,

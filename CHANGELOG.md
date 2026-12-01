@@ -4,6 +4,18 @@ Mọi thay đổi đáng chú ý của ForgeFlow được ghi ở đây. Định
 
 ## [Unreleased]
 
+### Thêm
+
+- **Email báo lỗi cho người vận hành** (`OPS_ALERT_EMAILS`): một request kết thúc bằng lỗi 500 không lường trước, một việc nền bị bỏ (dead), vòng lặp worker lỗi (DB không với tới) hay process crash đều gửi email kèm route / job, `requestId`, phiên bản, stack trace và lệnh xem log. Gửi thẳng qua SMTP (không qua DB); cùng một lỗi chỉ gửi lần đầu, sau đó tối đa 1 email mỗi giờ kèm số lần lặp; tối đa 20 email mỗi giờ. Lỗi 4xx và 5xx trả có chủ đích (503 khi SMTP lỗi…) không gửi.
+- **Kiểm tra uptime từ bên ngoài** (`.github/workflows/uptime.yml`): mỗi 15 phút gọi các URL trong `UPTIME_URLS`, thử 3 lần; lỗi thì run fail (GitHub gửi email) và gửi email qua SMTP nếu có các secret `ALERT_*`.
+- **Log của server giữ qua các lần deploy**: api, worker, web, Caddy, PostgreSQL ghi vào journal của server (tối đa 2 GB, 30 ngày); lệnh `forgeflow-logs <requestId>`, `forgeflow-logs --errors`, `forgeflow-logs --follow`. Caddy ghi access log JSON, che `code` / `state` / `token` trong query.
+
+### Cần làm khi nâng cấp server
+
+- `.env`: thêm `OPS_ALERT_EMAILS` (địa chỉ nhận email báo lỗi).
+- Chạy lại `infra/production/scripts/bootstrap.sh` (hoặc làm tay hai phần): cấu hình journald `/etc/systemd/journald.conf.d/forgeflow.conf`, lệnh `/usr/local/bin/forgeflow-logs`. Lần deploy đầu sau đó tạo lại mọi container (đổi log driver), kể cả PostgreSQL (khởi động lại vài giây).
+- GitHub: biến `UPTIME_URLS`; secret `ALERT_SMTP_URL`, `ALERT_MAIL_FROM`, `ALERT_MAIL_TO` (tuỳ chọn).
+
 ## [v0.3] — 2026-11-30
 
 Alert, incident và thông báo: Prometheus / Alertmanager (hoặc nguồn bất kỳ qua webhook) gửi alert vào ForgeFlow, alert được gắn vào project theo label và mở incident không trùng, có deployment gần nhất trong timeline; đúng người nhận email; mọi trang incident cập nhật trực tiếp. VPS từ nay là môi trường production của ForgeFlow, và demo-app chạy thật trên đó.

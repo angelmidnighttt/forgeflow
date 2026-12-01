@@ -9,6 +9,14 @@ import {
   webhookDeliveries,
   type DatabaseHandle,
 } from '@forgeflow/database';
+import { context, propagation, SpanStatusCode, trace } from '@opentelemetry/api';
+import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
+import { W3CTraceContextPropagator } from '@opentelemetry/core';
+import {
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+  TracerProvider,
+} from '@opentelemetry/sdk-trace';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { createApp } from '../../../src/app.factory.js';
@@ -172,6 +180,42 @@ describe('the outbox processor', () => {
       .where(eq(outboxEvents.topic, topic));
     await worker.runOnce();
     expect(dead).toEqual([{ id: event!.id, error: new Error('still down') }]);
+  });
+
+  it('handles each event in a span, in the trace of the request that queued it', async () => {
+    const exporter = new InMemorySpanExporter();
+    trace.setGlobalTracerProvider(
+      new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] }),
+    );
+    context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
+    propagation.setGlobalPropagator(new W3CTraceContextPropagator());
+    try {
+      const topic = newTopic();
+      const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
+      const [event] = await database.db
+        .insert(outboxEvents)
+        .values({
+          topic,
+          payload: { n: 1, _trace: { traceparent: `00-${traceId}-00f067aa0ba902b7-01` } },
+        })
+        .returning();
+      await processor(topic, async () => Promise.reject(new Error('down'))).runOnce();
+
+      const [span] = exporter.getFinishedSpans();
+      expect(span?.name).toBe(`outbox ${topic}`);
+      expect(span?.spanContext().traceId).toBe(traceId);
+      expect(span?.attributes).toMatchObject({
+        'messaging.destination.name': topic,
+        'messaging.message.id': event!.id,
+        'forgeflow.outbox.attempt': 1,
+      });
+      expect(span?.status.code).toBe(SpanStatusCode.ERROR);
+      expect(span?.events.map((e) => e.name)).toEqual(['exception']);
+    } finally {
+      trace.disable();
+      propagation.disable();
+      context.disable();
+    }
   });
 
   it('lets another worker take over an expired claim, after which the first cannot finish it', async () => {

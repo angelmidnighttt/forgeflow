@@ -24,6 +24,7 @@ describe('opsErrorTemplate', () => {
         requestId: 'req-123',
         organizationId: 'org-1',
         userId: 'user-1',
+        traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
       },
       host: 'forgeflow.example.test',
       version: '58bc36e4a9e89dcfb94b47303a4af21d71b9808b',
@@ -37,9 +38,10 @@ describe('opsErrorTemplate', () => {
       '500 PATCH /api/v1/organizations/:orgId/incidents/:incidentId on forgeflow.example.test',
     );
     expect(email.text).toContain(
-      'At 2026-12-01 08:15:30 UTC, version 58bc36e4a9e8; request req-123, organization org-1, user user-1.',
+      'At 2026-12-01 08:15:30 UTC, version 58bc36e4a9e8; request req-123, trace 4bf92f3577b34da6a3ce929d0e0e4736, organization org-1, user user-1.',
     );
     expect(email.text).toContain('forgeflow-logs req-123');
+    expect(email.text).toContain('http://localhost:16686/trace/4bf92f3577b34da6a3ce929d0e0e4736');
     // 15 stack lines, escaped in the HTML version.
     expect(email.text).toContain('at f13 (');
     expect(email.text).not.toContain('at f14 (');

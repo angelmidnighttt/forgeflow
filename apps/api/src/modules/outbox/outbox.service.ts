@@ -10,6 +10,7 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import { DATABASE } from '../../common/constants/injection-tokens.js';
 import type { AuditActor } from '../../common/types/audit.types.js';
 import type { ClaimedOutboxEvent } from '../../common/types/outbox.types.js';
+import { withTraceContext } from '../../common/utils/outbox.util.js';
 import { AuditService } from '../audit/audit.service.js';
 
 /** The NOTIFY channel that wakes workers when an event is enqueued. */
@@ -41,7 +42,10 @@ export class OutboxService {
     tx: DbExecutor,
     event: { organizationId: string; topic: string; payload: Record<string, unknown> },
   ): Promise<string> {
-    const [row] = await tx.insert(outboxEvents).values(event).returning({ id: outboxEvents.id });
+    const [row] = await tx
+      .insert(outboxEvents)
+      .values({ ...event, payload: withTraceContext(event.payload) })
+      .returning({ id: outboxEvents.id });
     if (!row) throw new Error('Outbox insert returned no row');
     // Delivered at commit, so a worker never wakes before the event is visible.
     await tx.execute(sql`select pg_notify(${OUTBOX_CHANNEL}, ${event.topic})`);

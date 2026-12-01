@@ -1,3 +1,29 @@
+import { context, propagation } from '@opentelemetry/api';
+
+/**
+ * The payload key of the trace context (W3C traceparent) of the request or job that queued the
+ * event: its handling continues that trace. Absent when tracing is off.
+ */
+export const TRACE_KEY = '_trace';
+
+/** `payload` with the active trace context, when there is one. */
+export function withTraceContext(payload: Record<string, unknown>): Record<string, unknown> {
+  const carrier: Record<string, string> = {};
+  propagation.inject(context.active(), carrier);
+  return carrier.traceparent ? { ...payload, [TRACE_KEY]: carrier } : payload;
+}
+
+/** The trace context an event carries, for propagation.extract. */
+export function traceCarrierOf(payload: Record<string, unknown>): Record<string, string> {
+  const carrier = payload[TRACE_KEY];
+  if (typeof carrier !== 'object' || carrier === null) return {};
+  return Object.fromEntries(
+    Object.entries(carrier).filter(
+      (entry): entry is [string, string] => typeof entry[1] === 'string',
+    ),
+  );
+}
+
 /**
  * Thrown by an outbox handler for an event that can never succeed (malformed payload, unknown
  * topic): the event goes to dead at once instead of being retried.

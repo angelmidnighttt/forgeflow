@@ -44,6 +44,7 @@ export function opsErrorTemplate(input: OpsErrorInput): EmailContent {
   const summary = `${error.name}: ${error.message}`.replace(/\s+/g, ' ').slice(0, 300);
   const ids = [
     context.requestId ? `request ${context.requestId}` : null,
+    context.traceId ? `trace ${context.traceId}` : null,
     context.eventId ? `job ${context.eventId} (attempt ${context.attempts ?? '?'})` : null,
     context.organizationId ? `organization ${context.organizationId}` : null,
     context.userId ? `user ${context.userId}` : null,
@@ -64,7 +65,11 @@ export function opsErrorTemplate(input: OpsErrorInput): EmailContent {
           : 'If it happens again within the hour, the next email about it says how many times.',
       ],
       code: stack,
-      footnote: `On the server, the log lines: ${logs}`,
+      footnote:
+        `On the server, the log lines: ${logs}` +
+        (context.traceId
+          ? `. The trace: Jaeger (ssh -L 16686:127.0.0.1:16686 root@<server>), http://localhost:16686/trace/${context.traceId}`
+          : ''),
     }),
   };
 }

@@ -2,6 +2,14 @@ import { writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
+import {
+  propagation,
+  ROOT_CONTEXT,
+  SpanKind,
+  SpanStatusCode,
+  trace,
+  type Span,
+} from '@opentelemetry/api';
 import type { DatabaseHandle } from '@forgeflow/database';
 import type pg from 'pg';
 import { DATABASE } from '../../common/constants/injection-tokens.js';
@@ -10,7 +18,11 @@ import type {
   OutboxHandler,
   OutboxProcessorOptions,
 } from '../../common/types/outbox.types.js';
-import { outboxBackoffMs, PermanentOutboxError } from '../../common/utils/outbox.util.js';
+import {
+  outboxBackoffMs,
+  PermanentOutboxError,
+  traceCarrierOf,
+} from '../../common/utils/outbox.util.js';
 import { ALERTS_RECEIVED_TOPIC, AlertsService } from '../alerting/alerts.service.js';
 import {
   GithubReconcileService,
@@ -30,6 +42,7 @@ const DEFAULT_OPTIONS: OutboxProcessorOptions = {
   maxAttempts: 8,
   maxHoldSeconds: 30 * 60,
 };
+const tracer = trace.getTracer('forgeflow-outbox');
 /** Polling when no NOTIFY arrives (a missed one, or the listener connection down). */
 const POLL_INTERVAL_MS = 5_000;
 /** Touched on every loop and lease renewal; the container healthcheck checks it is recent. */
@@ -109,12 +122,41 @@ export class OutboxProcessor {
     return () => clearInterval(timer);
   }
 
+  /**
+   * Each event in a span of its own (the queries and calls of its handler under it), in the trace
+   * of the request that queued it when it carries one. A no-op when tracing is off.
+   */
   private async handle(event: ClaimedOutboxEvent): Promise<void> {
+    const parent = propagation.extract(ROOT_CONTEXT, traceCarrierOf(event.payload));
+    const attributes = {
+      'messaging.system': 'forgeflow-outbox',
+      'messaging.destination.name': event.topic,
+      'messaging.message.id': event.id,
+      'forgeflow.outbox.attempt': event.attempts,
+      ...(event.organizationId ? { 'forgeflow.organization.id': event.organizationId } : {}),
+    };
+    await tracer.startActiveSpan(
+      `outbox ${event.topic}`,
+      { kind: SpanKind.CONSUMER, attributes },
+      parent,
+      async (span) => {
+        try {
+          await this.handleIn(event, span);
+        } finally {
+          span.end();
+        }
+      },
+    );
+  }
+
+  private async handleIn(event: ClaimedOutboxEvent, span: Span): Promise<void> {
     const handler = this.handlers.get(event.topic);
     try {
       if (!handler) throw new PermanentOutboxError(`No handler for topic "${event.topic}"`);
       await handler(event);
     } catch (error) {
+      span.recordException(error instanceof Error ? error : new Error(String(error)));
+      span.setStatus({ code: SpanStatusCode.ERROR });
       const message = error instanceof Error ? error.message : String(error);
       const giveUp =
         error instanceof PermanentOutboxError || event.attempts >= this.options.maxAttempts;

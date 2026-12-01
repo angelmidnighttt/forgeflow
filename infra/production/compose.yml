@@ -20,6 +20,9 @@ x-app-environment: &app-environment
   MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM in .env}
   # Who is emailed when ForgeFlow itself fails (empty: nobody).
   OPS_ALERT_EMAILS: ${OPS_ALERT_EMAILS:-}
+  # Traces of the api and the worker go to Jaeger (apps/api/src/instrumentation.ts); set it empty
+  # in .env to turn tracing off.
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://jaeger:4318}
   GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
   GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
   GITHUB_APP_ID: ${GITHUB_APP_ID:-}
@@ -108,6 +111,7 @@ services:
     environment:
       <<: *app-environment
       API_PORT: '4000'
+      OTEL_SERVICE_NAME: forgeflow-api
       # Caddy is the one proxy in front: X-Forwarded-For's last hop is the client.
       TRUST_PROXY: '1'
     healthcheck:
@@ -128,7 +132,15 @@ services:
         condition: service_healthy
     environment:
       <<: *app-environment
-    command: ['node', '--enable-source-maps', 'apps/api/dist/worker.js']
+      OTEL_SERVICE_NAME: forgeflow-worker
+    command:
+      [
+        'node',
+        '--enable-source-maps',
+        '--import',
+        './apps/api/dist/instrumentation.js',
+        'apps/api/dist/worker.js',
+      ]
     # It finishes the event in hand on SIGTERM.
     stop_grace_period: 30s
     healthcheck:
@@ -154,6 +166,18 @@ services:
 
   # The only service with published ports. Docker's port rules bypass ufw, so nothing else may
   # publish one.
+  # Traces of the api and the worker (OpenTelemetry over OTLP), in memory: the latest 20 000, lost
+  # when Jaeger restarts (a deploy leaves it running). Its UI listens on the server's loopback
+  # only: ssh -L 16686:127.0.0.1:16686 root@<server>, then http://localhost:16686.
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 384m
+    command: ['--set=extensions.jaeger_storage.backends.some_storage.memory.max_traces=20000']
+    ports:
+      - '127.0.0.1:16686:16686'
+
   caddy:
     image: caddy:2.10-alpine
     restart: unless-stopped

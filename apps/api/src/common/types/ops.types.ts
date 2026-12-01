@@ -17,6 +17,8 @@ export interface ErrorContext {
   topic?: string;
   eventId?: string;
   attempts?: number;
+  /** The trace the failure happened in (set by ErrorReporterService when tracing is on). */
+  traceId?: string;
 }
 
 /** Whether to email an error now; `repeats` counts the ones held back since its last email. */

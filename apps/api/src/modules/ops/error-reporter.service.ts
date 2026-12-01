@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { isSpanContextValid, trace } from '@opentelemetry/api';
 import { API_ENV, CLOCK } from '../../common/constants/injection-tokens.js';
 import { opsErrorTemplate } from '../../common/templates/ops-error.template.js';
 import type { Clock } from '../../common/types/clock.types.js';
@@ -39,9 +40,12 @@ export class ErrorReporterService {
       const at = this.clock();
       const decision = this.throttle.decide(errorFingerprint(error, context), at.getTime());
       if (!decision.send) return;
+      // Reported inside the request's or job's span: its trace shows what led to the error.
+      const span = trace.getActiveSpan()?.spanContext();
+      const traceId = span && isSpanContextValid(span) ? span.traceId : undefined;
       const email = opsErrorTemplate({
         error,
-        context,
+        context: traceId ? { ...context, traceId } : context,
         host: this.host,
         version: this.env.APP_VERSION,
         at,

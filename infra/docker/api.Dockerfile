@@ -43,4 +43,5 @@ USER node
 EXPOSE 4000
 # Migrations run as a separate step before a new version takes traffic:
 #   docker run --rm -e MIGRATION_DATABASE_URL=... forgeflow-api node packages/database/dist/scripts/migrate.js
-CMD ["node", "--enable-source-maps", "apps/api/dist/main.js"]
+# instrumentation.js turns tracing on when OTEL_EXPORTER_OTLP_ENDPOINT is set (compose.yml).
+CMD ["node", "--enable-source-maps", "--import", "./apps/api/dist/instrumentation.js", "apps/api/dist/main.js"]

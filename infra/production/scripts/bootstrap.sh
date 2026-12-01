@@ -85,6 +85,16 @@ EOF
     systemctl restart docker
   fi
   systemctl enable --now docker > /dev/null 2>&1
+  # ForgeFlow's services log to the journal (compose.yml), which keeps their lines when a deploy
+  # replaces the containers: on disk, at most 2 GB and 30 days.
+  install -d /etc/systemd/journald.conf.d
+  cat > /etc/systemd/journald.conf.d/forgeflow.conf << 'EOF'
+[Journal]
+Storage=persistent
+SystemMaxUse=2G
+MaxRetentionSec=30day
+EOF
+  systemctl restart systemd-journald
 
   step 'Firewall: SSH, HTTP and HTTPS only'
   # sshd -T / -t need this directory. ssh.service creates it, but Ubuntu starts that service on
@@ -154,6 +164,11 @@ dir=$root/repo/infra/production
 exec bash "\$dir/scripts/compose.sh" "\$@"
 EOF
   chmod 0755 /usr/local/bin/forgeflow-compose
+  cat > /usr/local/bin/forgeflow-logs << EOF
+#!/bin/sh
+exec bash $root/repo/$scripts/logs.sh "\$@"
+EOF
+  chmod 0755 /usr/local/bin/forgeflow-logs
 
   local created_env=false
   if [[ -f $root/.env ]]; then

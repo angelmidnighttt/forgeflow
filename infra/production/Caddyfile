@@ -4,6 +4,23 @@
 {$SITE_HOST} {
 	encode zstd gzip
 
+	# One JSON line per request (method, URI, status, duration…) into the journal with the rest:
+	# forgeflow-logs finds them. Authorization and cookies are redacted by Caddy itself; one-time
+	# codes in OAuth callback URLs are redacted here, as the api does in its own log.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>uri query {
+					replace code REDACTED
+					replace state REDACTED
+					replace token REDACTED
+				}
+			}
+		}
+	}
+
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"

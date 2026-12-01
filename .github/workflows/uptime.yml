@@ -1,0 +1,96 @@
+# Checks from outside that the server answers, every 15 minutes: what ForgeFlow cannot report
+# itself (the server, Docker or the database down). A URL that fails three tries in a row fails
+# the run, and GitHub emails the repository's owner about failed runs; with the ALERT_* secrets
+# set, the run also emails ALERT_MAIL_TO through that SMTP server.
+#
+# Repository settings: variable UPTIME_URLS (space-separated URLs that must answer 200, e.g.
+# https://<host>/api/v1/ready https://<host>/login); secrets ALERT_SMTP_URL
+# (smtps://user:password@host:465, the server's SMTP_URL), ALERT_MAIL_FROM, ALERT_MAIL_TO.
+# Scheduled runs use the default branch, and may start a few minutes late.
+name: Uptime
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check
+    if: vars.UPTIME_URLS != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      URLS: ${{ vars.UPTIME_URLS }}
+      SMTP_URL: ${{ secrets.ALERT_SMTP_URL }}
+      MAIL_FROM: ${{ secrets.ALERT_MAIL_FROM }}
+      MAIL_TO: ${{ secrets.ALERT_MAIL_TO }}
+    steps:
+      - name: The URLs answer
+        id: check
+        run: |
+          failed=''
+          for url in $URLS; do
+            code=000
+            for attempt in 1 2 3; do
+              code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$url") || code=000
+              [[ $code == 200 ]] && break
+              [[ $attempt -lt 3 ]] && sleep 20
+            done
+            if [[ $code == 200 ]]; then
+              echo "ok  $url"
+            else
+              echo "::error::$url answered $code (3 tries)"
+              failed+="$url answered $code"$'\n'
+            fi
+          done
+          {
+            echo 'failed<<EOF'
+            printf '%s' "$failed"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+          [[ -z $failed ]]
+
+      - name: Email
+        if: failure() && steps.check.outputs.failed != '' && env.SMTP_URL != '' && env.MAIL_TO != ''
+        env:
+          FAILED: ${{ steps.check.outputs.failed }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 - << 'PY'
+          import os, smtplib, ssl, urllib.parse
+          from datetime import datetime, timezone
+          from email.message import EmailMessage
+
+          smtp = urllib.parse.urlsplit(os.environ['SMTP_URL'])
+          message = EmailMessage()
+          message['From'] = os.environ['MAIL_FROM']
+          message['To'] = os.environ['MAIL_TO']
+          message['Subject'] = '[ForgeFlow] The server does not answer'
+          now = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
+          message.set_content(
+              f"Checked from GitHub Actions at {now}:\n\n{os.environ['FAILED']}\n"
+              f"Run: {os.environ['RUN_URL']}\n\n"
+              'On the server: forgeflow-compose ps, then forgeflow-logs --errors --since "1h ago".\n'
+          )
+          context = ssl.create_default_context()
+          user = urllib.parse.unquote(smtp.username or '')
+          password = urllib.parse.unquote(smtp.password or '')
+          if smtp.scheme == 'smtps':
+              server = smtplib.SMTP_SSL(smtp.hostname, smtp.port or 465, context=context, timeout=30)
+          else:
+              server = smtplib.SMTP(smtp.hostname, smtp.port or 587, timeout=30)
+              server.starttls(context=context)
+          with server:
+              if user:
+                  server.login(user, password)
+              server.send_message(message)
+          print('emailed')
+          PY

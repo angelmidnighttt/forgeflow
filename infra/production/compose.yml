@@ -18,6 +18,8 @@ x-app-environment: &app-environment
   SECRET_ENCRYPTION_KEYS: ${SECRET_ENCRYPTION_KEYS:?set SECRET_ENCRYPTION_KEYS in .env}
   SMTP_URL: ${SMTP_URL:?set SMTP_URL in .env}
   MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM in .env}
+  # Who is emailed when ForgeFlow itself fails (empty: nobody).
+  OPS_ALERT_EMAILS: ${OPS_ALERT_EMAILS:-}
   GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
   GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
   GITHUB_APP_ID: ${GITHUB_APP_ID:-}
@@ -27,10 +29,19 @@ x-app-environment: &app-environment
   GITHUB_APP_CLIENT_ID: ${GITHUB_APP_CLIENT_ID:-}
   GITHUB_APP_CLIENT_SECRET: ${GITHUB_APP_CLIENT_SECRET:-}
 
+# Logs of the long-running services go to the server's journal, which keeps them when a deploy
+# replaces the containers, within journald's limits (bootstrap.sh: 2 GB, 30 days). Read them with
+# forgeflow-logs (scripts/logs.sh); `forgeflow-compose logs` still works too.
+x-logging: &logging
+  driver: journald
+  options:
+    tag: '{{.Name}}'
+
 services:
   postgres:
     image: pgvector/pgvector:pg17
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: forgeflow
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -90,6 +101,7 @@ services:
   api:
     image: *api-image
     restart: unless-stopped
+    logging: *logging
     depends_on:
       postgres:
         condition: service_healthy
@@ -110,6 +122,7 @@ services:
   worker:
     image: *api-image
     restart: unless-stopped
+    logging: *logging
     depends_on:
       postgres:
         condition: service_healthy
@@ -130,6 +143,7 @@ services:
   web:
     image: ${FORGEFLOW_IMAGES:?}-web:${FORGEFLOW_VERSION:?}
     restart: unless-stopped
+    logging: *logging
     healthcheck:
       test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:3000/login']
       interval: 10s
@@ -143,6 +157,7 @@ services:
   caddy:
     image: caddy:2.10-alpine
     restart: unless-stopped
+    logging: *logging
     depends_on:
       api:
         condition: service_healthy

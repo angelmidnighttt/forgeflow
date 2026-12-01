@@ -65,6 +65,14 @@ describe('renderEmailLayout', () => {
     const plain = renderEmailLayout({ heading: 'H', paragraphs: ['P'] });
     expect(plain.html).not.toContain('<a ');
     expect(plain.text).toBe('H\n\nP\n\n— ForgeFlow');
+    expect(plain.html).not.toContain('<pre');
+  });
+
+  it('keeps a code block line by line, escaped', () => {
+    const rendered = renderEmailLayout({ heading: 'H', paragraphs: ['P'], code: 'a <b>\n  at c' });
+    expect(rendered.text).toBe('H\n\nP\n\na <b>\n  at c\n\n— ForgeFlow');
+    expect(rendered.html).toContain('white-space:pre-wrap');
+    expect(rendered.html).toContain('a &lt;b&gt;\n  at c</pre>');
   });
 });
 

@@ -21,6 +21,7 @@ import {
   NOTIFICATION_EMAIL_TOPIC,
   NotificationsService,
 } from '../notifications/notifications.service.js';
+import { ErrorReporterService } from '../ops/error-reporter.service.js';
 import { OUTBOX_CHANNEL, OutboxService } from './outbox.service.js';
 
 const DEFAULT_OPTIONS: OutboxProcessorOptions = {
@@ -49,6 +50,8 @@ export class OutboxProcessor {
     private readonly logger: Pick<Logger, 'warn' | 'error'> = new Logger(OutboxProcessor.name),
     /** Called after each successful lease renewal (the worker's liveness file). */
     private readonly onRenewed: () => void = () => undefined,
+    /** Called when an event is given up (dead), with the error of its last attempt. */
+    private readonly onDead: (event: ClaimedOutboxEvent, error: unknown) => void = () => undefined,
   ) {}
 
   /** Claims and handles one batch; returns how many events it took. */
@@ -122,6 +125,8 @@ export class OutboxProcessor {
       );
       if (!(await this.outbox.fail(event, message, retryAt))) {
         this.logger.warn({ eventId: event.id }, 'Outbox claim was lost before failing the event');
+      } else if (giveUp) {
+        this.onDead(event, error);
       }
       return;
     }
@@ -153,6 +158,7 @@ export class OutboxWorkerService implements OnApplicationShutdown {
     @Inject(GithubReconcileService) private readonly reconcile: GithubReconcileService,
     @Inject(AlertsService) alerts: AlertsService,
     @Inject(NotificationsService) notifications: NotificationsService,
+    @Inject(ErrorReporterService) private readonly reporter: ErrorReporterService,
   ) {
     const handlers = new Map<string, OutboxHandler>([
       ['github.webhook', (event) => github.handle(event)],
@@ -160,8 +166,21 @@ export class OutboxWorkerService implements OnApplicationShutdown {
       [ALERTS_RECEIVED_TOPIC, (event) => alerts.handle(event)],
       [NOTIFICATION_EMAIL_TOPIC, (event) => notifications.handle(event)],
     ]);
-    this.processor = new OutboxProcessor(outbox, handlers, DEFAULT_OPTIONS, this.logger, () =>
-      this.beat(),
+    this.processor = new OutboxProcessor(
+      outbox,
+      handlers,
+      DEFAULT_OPTIONS,
+      this.logger,
+      () => this.beat(),
+      (event, error) =>
+        reporter.report(error, {
+          kind: 'outbox',
+          process: 'worker',
+          topic: event.topic,
+          eventId: event.id,
+          attempts: event.attempts,
+          organizationId: event.organizationId,
+        }),
     );
   }
 
@@ -202,6 +221,7 @@ export class OutboxWorkerService implements OnApplicationShutdown {
         handled = await this.processor.runOnce();
       } catch (error) {
         this.logger.error({ err: error }, 'Claiming outbox events failed');
+        this.reporter.report(error, { kind: 'worker', process: 'worker' });
       }
       await this.beat();
       if (handled === 0 && this.running) await this.sleep(POLL_INTERVAL_MS);

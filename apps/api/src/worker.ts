@@ -1,7 +1,9 @@
 import { NestFactory } from '@nestjs/core';
 import { EnvValidationError } from '@forgeflow/config';
 import { Logger } from 'nestjs-pino';
+import { reportFatalErrors } from './common/utils/process-errors.util.js';
 import { loadApiEnv } from './config/env.js';
+import { ErrorReporterService } from './modules/ops/error-reporter.service.js';
 import { OutboxWorkerService } from './modules/outbox/outbox-worker.service.js';
 import { WorkerModule } from './worker.module.js';
 
@@ -14,6 +16,7 @@ try {
   });
   app.useLogger(app.get(Logger));
   app.enableShutdownHooks();
+  reportFatalErrors(app.get(ErrorReporterService), 'worker');
   await app.get(OutboxWorkerService).start();
 } catch (error) {
   if (error instanceof EnvValidationError) {

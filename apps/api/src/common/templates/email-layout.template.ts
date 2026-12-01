@@ -9,6 +9,8 @@ export interface EmailLayoutInput {
   action?: { label: string; url: string };
   /** Small print under the action (why the email was sent, what to do if unexpected). */
   footnote?: string;
+  /** Preformatted text after the paragraphs (a stack trace), kept line by line. */
+  code?: string;
 }
 
 /**
@@ -20,6 +22,7 @@ export function renderEmailLayout(input: EmailLayoutInput): { text: string; html
     input.heading,
     '',
     ...input.paragraphs.flatMap((paragraph) => [paragraph, '']),
+    ...(input.code ? [input.code, ''] : []),
     ...(input.action ? [`${input.action.label}: ${input.action.url}`, ''] : []),
     ...(input.footnote ? [input.footnote, ''] : []),
     '— ForgeFlow',
@@ -28,6 +31,9 @@ export function renderEmailLayout(input: EmailLayoutInput): { text: string; html
   const paragraphs = input.paragraphs
     .map((paragraph) => `<p style="margin:0 0 16px">${escapeHtml(paragraph)}</p>`)
     .join('\n');
+  const code = input.code
+    ? `<pre style="margin:0 0 16px;padding:12px;background:#f3f4f6;border-radius:6px;font-size:12px;line-height:1.4;white-space:pre-wrap;word-break:break-all">${escapeHtml(input.code)}</pre>`
+    : '';
   const action = input.action
     ? `<p style="margin:24px 0">
   <a href="${escapeHtml(input.action.url)}" style="display:inline-block;padding:12px 20px;background:#1f2937;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600">${escapeHtml(input.action.label)}</a>
@@ -45,6 +51,7 @@ export function renderEmailLayout(input: EmailLayoutInput): { text: string; html
 <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:8px;padding:32px">
 <h1 style="margin:0 0 24px;font-size:20px">${escapeHtml(input.heading)}</h1>
 ${paragraphs}
+${code}
 ${action}
 ${footnote}
 <p style="margin:32px 0 0;font-size:13px;color:#9ca3af">ForgeFlow</p>

@@ -41,6 +41,8 @@ export function envFor(overrides: Partial<ApiEnv> = {}): ApiEnv {
     // Nothing listens here: tests that send email pass the Mailpit URL instead.
     SMTP_URL: 'smtp://127.0.0.1:1',
     MAIL_FROM: 'ForgeFlow <no-reply@forgeflow.test>',
+    // No error emails unless a test asks for them.
+    OPS_ALERT_EMAILS: [],
     // Trust X-Forwarded-For from supertest, so client() can give each request its own address.
     TRUST_PROXY: 'loopback',
     // GitHub sign-in stays off unless a test sets the client id and secret (and a fake GitHub).

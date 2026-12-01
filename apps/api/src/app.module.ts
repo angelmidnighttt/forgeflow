@@ -23,6 +23,7 @@ import { HealthModule } from './modules/health/health.module.js';
 import { IncidentsModule } from './modules/incidents/incidents.module.js';
 import { IntegrationsModule } from './modules/integrations/integrations.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
+import { OpsModule } from './modules/ops/ops.module.js';
 import { OutboxModule } from './modules/outbox/outbox.module.js';
 import { OrganizationsModule } from './modules/organizations/organizations.module.js';
 import { ProjectsModule } from './modules/projects/projects.module.js';
@@ -31,7 +32,7 @@ import { StreamModule } from './modules/stream/stream.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 import { WebhooksModule } from './modules/webhooks/webhooks.module.js';
 
-/** What the api and the worker share: settings, clock, logger, database. */
+/** What the api and the worker share: settings, clock, logger, database, error emails. */
 export function coreImports(env: ApiEnv): Array<Type | DynamicModule> {
   return [
     {
@@ -57,6 +58,7 @@ export function coreImports(env: ApiEnv): Array<Type | DynamicModule> {
       },
     }),
     DatabaseModule,
+    OpsModule,
   ];
 }
 

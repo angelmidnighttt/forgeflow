@@ -152,6 +152,28 @@ describe('the outbox processor', () => {
     ]);
   });
 
+  it('reports an event it gives up, not one it will retry', async () => {
+    const topic = newTopic();
+    const [event] = await addEvents(topic, 1);
+    const dead: { id: string; error: unknown }[] = [];
+    const worker = new OutboxProcessor(
+      outbox,
+      new Map([[topic, async () => Promise.reject(new Error('still down'))]]),
+      { batchSize: 4, maxAttempts: 2, leaseSeconds: 30, maxHoldSeconds: 600 },
+      quiet,
+      () => undefined,
+      (claimed, error) => dead.push({ id: claimed.id, error }),
+    );
+    await worker.runOnce();
+    expect(dead).toEqual([]);
+    await database.db
+      .update(outboxEvents)
+      .set({ availableAt: sql`clock_timestamp()` })
+      .where(eq(outboxEvents.topic, topic));
+    await worker.runOnce();
+    expect(dead).toEqual([{ id: event!.id, error: new Error('still down') }]);
+  });
+
   it('lets another worker take over an expired claim, after which the first cannot finish it', async () => {
     const topic = newTopic();
     await addEvents(topic, 1);

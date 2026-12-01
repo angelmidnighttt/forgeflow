@@ -94,6 +94,20 @@ export const apiEnvSchema = baseEnvSchema
     MAIL_FROM: z
       .string()
       .regex(MAILBOX_PATTERN, 'must be an email address, optionally as "Name <address>"'),
+    /**
+     * Who is emailed when ForgeFlow itself fails (an unexpected 500, a background job given up,
+     * a crash): comma-separated addresses. Unset or empty: no such emails.
+     */
+    OPS_ALERT_EMAILS: z
+      .string()
+      .transform((value) =>
+        value
+          .split(',')
+          .map((address) => address.trim())
+          .filter(Boolean),
+      )
+      .pipe(z.array(z.email('must be comma-separated email addresses')).max(10))
+      .default([]),
 
     /**
      * GitHub OAuth app for "Sign in with GitHub". Leave both unset to turn it off. The app's

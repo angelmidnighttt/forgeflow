@@ -164,11 +164,10 @@ services:
       start_interval: 2s
       retries: 3
 
-  # The only service with published ports. Docker's port rules bypass ufw, so nothing else may
-  # publish one.
   # Traces of the api and the worker (OpenTelemetry over OTLP), in memory: the latest 20 000, lost
-  # when Jaeger restarts (a deploy leaves it running). Its UI listens on the server's loopback
-  # only: ssh -L 16686:127.0.0.1:16686 root@<server>, then http://localhost:16686.
+  # when Jaeger restarts (a deploy leaves it running). Its UI is published on the server's loopback
+  # only (never on a public address: Docker's port rules bypass ufw):
+  # ssh -L 16686:127.0.0.1:16686 root@<server>, then http://localhost:16686.
   jaeger:
     image: jaegertracing/jaeger:2.23.0
     restart: unless-stopped
@@ -178,6 +177,8 @@ services:
     ports:
       - '127.0.0.1:16686:16686'
 
+  # The only service with ports on public addresses. Docker's port rules bypass ufw, so nothing
+  # else may publish one there (Jaeger's is on loopback).
   caddy:
     image: caddy:2.10-alpine
     restart: unless-stopped

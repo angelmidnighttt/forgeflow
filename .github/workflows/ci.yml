@@ -88,17 +88,26 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # Built into the runner's Docker first: the image is pushed only once it has started.
       - uses: docker/build-push-action@v6
         with:
           context: .
           file: infra/docker/${{ matrix.app }}.Dockerfile
-          push: ${{ env.PUSH == 'true' }}
+          load: true
+          push: false
           tags: ${{ env.IMAGE }}:${{ github.sha }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.app }}
           cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+      # Starts it as the server does (the api with migrations, the worker, the web app) and waits
+      # until it answers: tests run outside the image and cannot see a package missing from it.
+      - name: Image starts
+        run: bash infra/docker/smoke-test.sh ${{ matrix.app }} "$IMAGE:${{ github.sha }}"
+      - if: env.PUSH == 'true'
+        name: Push
+        run: docker push --quiet "$IMAGE:${{ github.sha }}"
 
   # Turned on by the repository variable PRODUCTION_DEPLOY=true once the server is ready
   # (infra/production/README.md).

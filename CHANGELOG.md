@@ -4,6 +4,10 @@ Mọi thay đổi đáng chú ý của ForgeFlow được ghi ở đây. Định
 
 ## [Unreleased]
 
+## [v0.4] — 2026-12-02
+
+Bằng chứng cho incident: khi incident mở, ForgeFlow tự lấy metric, log, trace quanh lúc nó bắt đầu từ Prometheus, Loki, Tempo của người dùng, cùng các lần deploy, và hiện trên một trang. Gọi tới nguồn dữ liệu được chặn SSRF. ForgeFlow tự vận hành tốt hơn: email báo lỗi, uptime từ bên ngoài, log giữ qua deploy, trace của chính nó trong Jaeger.
+
 ### Thêm
 
 - **Bằng chứng cho incident** (Phase 4): nguồn dữ liệu Prometheus, Loki, Tempo của organization (trang Tích hợp; xác thực Basic hoặc Bearer, mật khẩu / token mã hoá như secret, kiểm tra kết nối); mỗi project tối đa 10 truy vấn PromQL / LogQL / TraceQL với placeholder lấy từ incident (`{{label.service}}`…, escape trong chuỗi). Khi incident mở (và khi bấm **Thu thập lại**), worker chạy các truy vấn trên khoảng 30 phút trước tới 30 phút sau lúc incident bắt đầu (`investigation.collect`) và lưu kết quả có giới hạn: 5 series × 240 điểm, 100 dòng log đã che bí mật, 20 trace (3 trace kèm span), cùng các lần deploy quanh đó. Trang incident có thẻ **Bằng chứng**: biểu đồ metric đánh dấu lúc bắt đầu và các lần deploy, log, trace dạng thác span. Một nguồn lỗi chỉ thành bằng chứng "Lỗi", không ảnh hưởng incident.
@@ -14,6 +18,11 @@ Mọi thay đổi đáng chú ý của ForgeFlow được ghi ở đây. Định
 - **Kiểm tra uptime từ bên ngoài** (`.github/workflows/uptime.yml`): mỗi 15 phút gọi các URL trong `UPTIME_URLS`, thử 3 lần; lỗi thì run fail (GitHub gửi email) và gửi email qua SMTP nếu có các secret `ALERT_*`.
 - **Trace** (OpenTelemetry) của api và worker, xem trong Jaeger trên server (chỉ mở ở loopback, xem qua SSH tunnel; giữ 20.000 trace gần nhất trong bộ nhớ): request HTTP (trừ health check và live stream), handler, truy vấn PostgreSQL và lời gọi ra ngoài (GitHub) trong request / việc nền; mỗi việc nền là một span, nối vào trace của request đã tạo ra nó. Dòng log trong một span có `trace_id`, email báo lỗi cũng vậy. Tắt bằng `OTEL_EXPORTER_OTLP_ENDPOINT=` rỗng.
 - **Log của server giữ qua các lần deploy**: api, worker, web, Caddy, PostgreSQL ghi vào journal của server (tối đa 2 GB, 30 ngày); lệnh `forgeflow-logs <requestId>`, `forgeflow-logs --errors`, `forgeflow-logs --follow`. Caddy ghi access log JSON, che `code` / `state` / `token` trong query.
+
+### Sửa
+
+- Image api thiếu các gói npm nằm riêng trong `apps/api/node_modules` (`undici` 8): bản `bbb74a4` không khởi động được trên server; image giờ chép cả thư mục đó.
+- Subdomain telemetry của demo chỉ nhận GET / HEAD tới API đọc; response lỗi (401, 404) không còn header `Server`.
 
 ### Cần làm khi nâng cấp server
 

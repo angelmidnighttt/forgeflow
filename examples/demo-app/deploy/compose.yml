@@ -1,10 +1,12 @@
 # The demo app on the ForgeFlow server: the app (its production, the one environment the server
-# runs), the traffic that keeps it busy, and the monitoring that turns its trouble into ForgeFlow
+# runs), the traffic that keeps it busy, the monitoring that turns its trouble into ForgeFlow
 # incidents (Prometheus scrapes the app's OpenTelemetry metrics; its alerts go through
-# Alertmanager to ForgeFlow's alert webhook). ForgeFlow itself is not monitored here.
+# Alertmanager to ForgeFlow's alert webhook), and the backends of its logs (Loki) and traces
+# (Tempo). ForgeFlow reads metrics, logs and traces from them as evidence, through the public
+# names of telemetry.caddy.tmpl. ForgeFlow itself is not monitored here.
 #
 # Run by demo-deploy.sh with the settings in /opt/forgeflow-demo/.env and the deployed version in
-# /opt/forgeflow-demo/version.env. Memory limits keep the whole stack well under 1 GB.
+# /opt/forgeflow-demo/version.env. Memory limits keep the whole stack around 1.2 GB at most.
 name: forgeflow-demo
 
 services:
@@ -18,6 +20,8 @@ services:
       APP_VERSION: ${DEMO_VERSION:?}
       DEPLOY_ENVIRONMENT: production
       ADMIN_TOKEN: ${ADMIN_TOKEN:?set ADMIN_TOKEN in .env}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://tempo:4318/v1/traces
+      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://loki:3100/otlp/v1/logs
     networks:
       demo: {}
       # ForgeFlow's network, where its Caddy reaches the app by this alias (demo.caddy).
@@ -50,9 +54,39 @@ services:
     volumes:
       - ./prometheus:/etc/prometheus:ro
       - prometheus_data:/prometheus
-    # Not published. To look at it: ssh -L 9090:<its container IP>:9090 root@<server>
-    # (docker inspect forgeflow-demo-prometheus-1 gives the IP).
-    networks: [demo]
+    # Not published: ForgeFlow's Caddy serves its read API at prometheus.demo.<host>.
+    networks:
+      demo: {}
+      edge:
+        aliases: [forgeflow-demo-prometheus]
+
+  # The app's logs, over OTLP; 7 days.
+  loki:
+    image: grafana/loki:3.7.11
+    restart: unless-stopped
+    mem_limit: 256m
+    command: ['-config.file=/etc/loki/loki.yml']
+    volumes:
+      - ./loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki_data:/loki
+    networks:
+      demo: {}
+      edge:
+        aliases: [forgeflow-demo-loki]
+
+  # The app's traces, over OTLP; 3 days.
+  tempo:
+    image: grafana/tempo:2.10.10
+    restart: unless-stopped
+    mem_limit: 256m
+    command: ['-config.file=/etc/tempo/tempo.yml']
+    volumes:
+      - ./tempo/tempo.yml:/etc/tempo/tempo.yml:ro
+      - tempo_data:/var/tempo
+    networks:
+      demo: {}
+      edge:
+        aliases: [forgeflow-demo-tempo]
 
   alertmanager:
     image: prom/alertmanager:v0.28.1
@@ -77,3 +111,5 @@ networks:
 volumes:
   prometheus_data:
   alertmanager_data:
+  loki_data:
+  tempo_data:

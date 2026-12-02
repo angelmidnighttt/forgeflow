@@ -9,6 +9,9 @@
 //   FAULT_LATENCY_MS  extra delay before answering /, to stage a slowdown
 //   ADMIN_TOKEN       when set, PUT /admin/fault with Authorization: Bearer <it> changes the two
 //                     faults while the app runs: {"errorRate":0.3,"latencyMs":0}
+//   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT  where traces go (Tempo: http://tempo:4318/v1/traces)
+//   OTEL_EXPORTER_OTLP_LOGS_ENDPOINT    where logs go (Loki: http://loki:3100/otlp/v1/logs)
+//                     Unset: that signal is off.
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
@@ -34,6 +37,8 @@ export function settingsFrom(env) {
     errorRate: clampRate(env.FAULT_ERROR_RATE),
     latencyMs: clampLatency(env.FAULT_LATENCY_MS),
     adminToken: env.ADMIN_TOKEN || null,
+    tracesUrl: env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT || null,
+    logsUrl: env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT || null,
   };
 }
 
@@ -66,13 +71,15 @@ export function handler(settings, random = Math.random, observe = () => {}) {
     const started = process.hrtime.bigint();
     const { pathname } = new URL(req.url ?? '/', 'http://demo.local');
     const route = ['/', '/health', '/admin/fault'].includes(pathname) ? pathname : 'unknown';
-    const answer = (status, body) => {
+    // `extra`: what the traces and logs tell about it (the injected delay and fault, a message).
+    const answer = (status, body, extra = {}) => {
       send(res, status, body);
       observe({
         method: req.method ?? 'GET',
         route,
         status,
         seconds: Number(process.hrtime.bigint() - started) / 1e9,
+        ...extra,
       });
     };
 
@@ -80,12 +87,21 @@ export function handler(settings, random = Math.random, observe = () => {}) {
     if (req.method !== 'GET') return answer(405, { error: 'method not allowed' });
     if (pathname === '/health') return answer(200, { status: 'ok', version: settings.version });
     if (pathname !== '/') return answer(404, { error: 'not found' });
+    const delayMs = settings.latencyMs;
     setTimeout(() => {
       if (random() < settings.errorRate) {
-        return answer(500, { error: 'injected fault', version: settings.version });
+        return answer(
+          500,
+          { error: 'injected fault', version: settings.version },
+          { delayMs, fault: true },
+        );
       }
-      answer(200, { message: 'Hello from the ForgeFlow demo app', version: settings.version });
-    }, settings.latencyMs);
+      answer(
+        200,
+        { message: 'Hello from the ForgeFlow demo app', version: settings.version },
+        { delayMs, fault: false },
+      );
+    }, delayMs);
   };
 }
 
@@ -111,7 +127,13 @@ function adminFault(settings, req, answer) {
           latencyMs: settings.latencyMs,
         }),
       );
-      answer(200, { errorRate: settings.errorRate, latencyMs: settings.latencyMs });
+      answer(
+        200,
+        { errorRate: settings.errorRate, latencyMs: settings.latencyMs },
+        {
+          message: `faults changed: errorRate=${settings.errorRate} latencyMs=${settings.latencyMs}`,
+        },
+      );
     },
     () => answer(400, { error: 'expected a JSON body like {"errorRate":0.3,"latencyMs":0}' }),
   );
@@ -127,14 +149,29 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
           port: settings.metricsPort,
         })
       : null;
-  const server = createServer(handler(settings, Math.random, telemetry?.observe));
+  const tracing =
+    settings.tracesUrl || settings.logsUrl
+      ? (await import('./tracing.mjs')).startTracing({
+          version: settings.version,
+          environment: settings.environment,
+          tracesUrl: settings.tracesUrl,
+          logsUrl: settings.logsUrl,
+        })
+      : null;
+  const observe = (request) => {
+    telemetry?.observe(request);
+    tracing?.record(request);
+  };
+  const server = createServer(handler(settings, Math.random, observe));
   server.listen(settings.port, () => {
     const { adminToken, ...shown } = settings;
     console.log(JSON.stringify({ msg: 'listening', ...shown, admin: adminToken !== null }));
   });
   const stop = () =>
     server.close(() => {
-      void (telemetry?.shutdown() ?? Promise.resolve()).finally(() => process.exit(0));
+      void Promise.allSettled([telemetry?.shutdown(), tracing?.shutdown()]).finally(() =>
+        process.exit(0),
+      );
     });
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);

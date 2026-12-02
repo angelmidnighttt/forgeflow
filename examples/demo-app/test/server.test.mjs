@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 import { handler, settingsFrom } from '../server.mjs';
 import { startTelemetry } from '../telemetry.mjs';
+import { keep, startTracing } from '../tracing.mjs';
 
 describe('settingsFrom', () => {
   it('has safe defaults', () => {
@@ -14,6 +15,8 @@ describe('settingsFrom', () => {
       errorRate: 0,
       latencyMs: 0,
       adminToken: null,
+      tracesUrl: null,
+      logsUrl: null,
     });
   });
 
@@ -140,5 +143,67 @@ describe('the metrics', () => {
     } finally {
       await telemetry.shutdown();
     }
+  });
+});
+
+describe('the traces and logs', () => {
+  it('keep errors, slow requests and admin changes, a sample of the rest, never health checks', () => {
+    const never = () => 0.99;
+    assert.equal(keep({ route: '/', status: 500, seconds: 0.01 }, never), true);
+    assert.equal(keep({ route: '/', status: 200, seconds: 0.8 }, never), true);
+    assert.equal(keep({ route: '/admin/fault', status: 200, seconds: 0 }, never), true);
+    assert.equal(keep({ route: '/', status: 200, seconds: 0.01 }, never), false);
+    assert.equal(
+      keep({ route: '/', status: 200, seconds: 0.01 }, () => 0.01),
+      true,
+    );
+    assert.equal(
+      keep({ route: '/health', status: 500, seconds: 9 }, () => 0),
+      false,
+    );
+  });
+
+  it('go over OTLP/HTTP, the log line carrying the trace id', async () => {
+    const received = {};
+    const collector = createServer(async (req, res) => {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      received[req.url] = JSON.parse(body);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{}');
+    });
+    await new Promise((resolve) => collector.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${collector.address().port}`;
+    const tracing = startTracing({
+      version: 'v9',
+      environment: 'test',
+      tracesUrl: `${base}/v1/traces`,
+      logsUrl: `${base}/otlp/v1/logs`,
+    });
+    tracing.record({
+      method: 'GET',
+      route: '/',
+      status: 500,
+      seconds: 0.3,
+      delayMs: 200,
+      fault: true,
+    });
+    await tracing.shutdown();
+    await new Promise((resolve) => collector.close(resolve));
+
+    const resourceSpans = received['/v1/traces'].resourceSpans[0];
+    const attributes = Object.fromEntries(
+      resourceSpans.resource.attributes.map((a) => [a.key, a.value.stringValue]),
+    );
+    assert.equal(attributes['service.name'], 'demo-app');
+    const spans = resourceSpans.scopeSpans.flatMap((s) => s.spans);
+    assert.deepEqual(spans.map((s) => s.name).sort(), ['GET /', 'fault.delay', 'greeting.render']);
+    const root = spans.find((s) => s.name === 'GET /');
+    assert.equal(root.status.code, 2);
+
+    const record = received['/otlp/v1/logs'].resourceLogs[0].scopeLogs[0].logRecords[0];
+    assert.match(record.body.stringValue, /^GET \/ 500 in 300 ms: injected fault$/);
+    assert.equal(record.severityText, 'ERROR');
+    assert.equal(record.traceId, root.traceId);
   });
 });

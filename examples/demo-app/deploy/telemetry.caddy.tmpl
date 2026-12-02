@@ -1,0 +1,47 @@
+# The demo's Prometheus, Loki and Tempo on the internet, for ForgeFlow's datasources: read APIs
+# only, behind basic auth. demo-deploy.sh renders this template into
+# /opt/caddy-sites/demo-telemetry.caddy, putting in the user and the bcrypt hash of the password
+# from /opt/forgeflow-demo/.env (TELEMETRY_USER, TELEMETRY_PASSWORD). ForgeFlow connects to these
+# public names, never to the containers: it only reaches public addresses.
+
+(demo_telemetry) {
+	basic_auth {
+		__TELEMETRY_USER__ __TELEMETRY_HASH__
+	}
+	header -Server
+	header X-Robots-Tag "noindex, nofollow"
+}
+
+# Prometheus' /api/v1 is read-only here (no admin API, no remote write).
+prometheus.demo.{$SITE_HOST} {
+	import demo_telemetry
+	handle /api/v1/* {
+		reverse_proxy forgeflow-demo-prometheus:9090
+	}
+	handle {
+		respond 404
+	}
+}
+
+# Queries and labels; not /loki/api/v1/push.
+loki.demo.{$SITE_HOST} {
+	import demo_telemetry
+	@read path /loki/api/v1/query /loki/api/v1/query_range /loki/api/v1/labels /loki/api/v1/label/* /loki/api/v1/series
+	handle @read {
+		reverse_proxy forgeflow-demo-loki:3100
+	}
+	handle {
+		respond 404
+	}
+}
+
+# Search and traces; ingestion is on another port (4318), which is not here.
+tempo.demo.{$SITE_HOST} {
+	import demo_telemetry
+	handle /api/* {
+		reverse_proxy forgeflow-demo-tempo:3200
+	}
+	handle {
+		respond 404
+	}
+}

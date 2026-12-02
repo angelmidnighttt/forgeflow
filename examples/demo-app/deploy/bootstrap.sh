@@ -6,7 +6,10 @@
 # - a "demo-deploy" user whose key can only run forgeflow-demo-deploy (demo-deploy.sh);
 # - /opt/forgeflow-demo: a clone of this repository, .env (the admin token of /admin/fault) and
 #   secrets/ (the ForgeFlow alert source's URL and token: set-alert-source.sh writes them);
-# - /opt/caddy-sites, where demo.caddy goes for ForgeFlow's Caddy.
+# - /opt/caddy-sites, where demo.caddy (the app) and demo-telemetry.caddy (its Prometheus, Loki and
+#   Tempo, behind basic auth) go for ForgeFlow's Caddy. The first deploy adds TELEMETRY_USER and
+#   TELEMETRY_PASSWORD to .env: ForgeFlow's datasources use them.
+# Run it again after demo-deploy.sh changes, to install the new one.
 # ForgeFlow must already run on the server (its Docker network and Caddy).
 set -euo pipefail
 

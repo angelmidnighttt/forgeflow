@@ -29,6 +29,9 @@ FROM base AS runtime
 LABEL org.opencontainers.image.title="forgeflow-api"
 ENV NODE_ENV=production
 COPY --from=prod-deps /app/node_modules ./node_modules
+# Packages npm could not hoist (another version of them is at the root, for a dev tool) stay
+# under the workspace: undici 8 is one.
+COPY --from=prod-deps /app/apps/api/node_modules ./apps/api/node_modules
 COPY --from=build /app/package.json ./package.json
 COPY --from=build /app/packages/config/package.json ./packages/config/package.json
 COPY --from=build /app/packages/config/dist ./packages/config/dist

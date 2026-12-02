@@ -10,12 +10,22 @@
 	}
 	header -Server
 	header X-Robots-Tag "noindex, nofollow"
+	# A refused request (no or a wrong password) is an error: same headers, no body.
+	handle_errors {
+		header -Server
+		header X-Robots-Tag "noindex, nofollow"
+		respond {err.status_code}
+	}
 }
 
-# Prometheus' /api/v1 is read-only here (no admin API, no remote write).
+# GET only, and Prometheus' /api/v1 (its admin API and remote write are off anyway).
 prometheus.demo.{$SITE_HOST} {
 	import demo_telemetry
-	handle /api/v1/* {
+	@read {
+		method GET HEAD
+		path /api/v1/*
+	}
+	handle @read {
 		reverse_proxy forgeflow-demo-prometheus:9090
 	}
 	handle {
@@ -23,10 +33,13 @@ prometheus.demo.{$SITE_HOST} {
 	}
 }
 
-# Queries and labels; not /loki/api/v1/push.
+# GET queries and labels; not /loki/api/v1/push.
 loki.demo.{$SITE_HOST} {
 	import demo_telemetry
-	@read path /loki/api/v1/query /loki/api/v1/query_range /loki/api/v1/labels /loki/api/v1/label/* /loki/api/v1/series
+	@read {
+		method GET HEAD
+		path /loki/api/v1/query /loki/api/v1/query_range /loki/api/v1/labels /loki/api/v1/label/* /loki/api/v1/series
+	}
 	handle @read {
 		reverse_proxy forgeflow-demo-loki:3100
 	}
@@ -35,10 +48,14 @@ loki.demo.{$SITE_HOST} {
 	}
 }
 
-# Search and traces; ingestion is on another port (4318), which is not here.
+# GET search and traces; ingestion is on another port (4318), which is not here.
 tempo.demo.{$SITE_HOST} {
 	import demo_telemetry
-	handle /api/* {
+	@read {
+		method GET HEAD
+		path /api/*
+	}
+	handle @read {
 		reverse_proxy forgeflow-demo-tempo:3200
 	}
 	handle {

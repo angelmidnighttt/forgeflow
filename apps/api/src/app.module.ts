@@ -3,13 +3,14 @@ import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { LoggerModule } from 'nestjs-pino';
 import { QUIET_PATHS, REDACTED_LOG_PATHS } from './common/constants/http.constants.js';
 import { redactRequestLog } from './common/utils/log-redaction.util.js';
-import { API_ENV, CLOCK } from './common/constants/injection-tokens.js';
+import { API_ENV, CLOCK, TELEMETRY_ADDRESS_POLICY } from './common/constants/injection-tokens.js';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard.js';
 import { OrgPermissionGuard } from './common/guards/org-permission.guard.js';
 import { OriginGuard } from './common/guards/origin.guard.js';
 import { RateLimitGuard } from './common/guards/rate-limit.guard.js';
 import { EnvelopeInterceptor } from './common/interceptors/envelope.interceptor.js';
+import { isPublicAddress, type AddressPolicy } from './common/utils/address-policy.util.js';
 import { systemClock } from './common/utils/clock.util.js';
 import { resolveRequestId } from './common/utils/request-id.util.js';
 import type { ApiEnv } from './config/env.js';
@@ -29,11 +30,18 @@ import { OrganizationsModule } from './modules/organizations/organizations.modul
 import { ProjectsModule } from './modules/projects/projects.module.js';
 import { RateLimitModule } from './modules/rate-limit/rate-limit.module.js';
 import { StreamModule } from './modules/stream/stream.module.js';
+import { TelemetryModule } from './modules/telemetry/telemetry.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 import { WebhooksModule } from './modules/webhooks/webhooks.module.js';
 
-/** What the api and the worker share: settings, clock, logger, database, error emails. */
-export function coreImports(env: ApiEnv): Array<Type | DynamicModule> {
+/**
+ * What the api and the worker share: settings, clock, logger, database, error emails, and which
+ * addresses datasources may have (public ones; only tests pass `addressPolicy`, for local fakes).
+ */
+export function coreImports(
+  env: ApiEnv,
+  addressPolicy: AddressPolicy = isPublicAddress,
+): Array<Type | DynamicModule> {
   return [
     {
       module: class CoreModule {},
@@ -41,8 +49,9 @@ export function coreImports(env: ApiEnv): Array<Type | DynamicModule> {
       providers: [
         { provide: API_ENV, useValue: env },
         { provide: CLOCK, useValue: systemClock },
+        { provide: TELEMETRY_ADDRESS_POLICY, useValue: addressPolicy },
       ],
-      exports: [API_ENV, CLOCK],
+      exports: [API_ENV, CLOCK, TELEMETRY_ADDRESS_POLICY],
     },
     LoggerModule.forRoot({
       pinoHttp: {
@@ -64,11 +73,15 @@ export function coreImports(env: ApiEnv): Array<Type | DynamicModule> {
 
 @Module({})
 export class AppModule {
-  static forRoot(env: ApiEnv, extraImports: Array<Type | DynamicModule> = []): DynamicModule {
+  static forRoot(
+    env: ApiEnv,
+    extraImports: Array<Type | DynamicModule> = [],
+    addressPolicy?: AddressPolicy,
+  ): DynamicModule {
     return {
       module: AppModule,
       imports: [
-        ...coreImports(env),
+        ...coreImports(env, addressPolicy),
         RateLimitModule,
         UsersModule,
         AuthModule,
@@ -83,6 +96,7 @@ export class AppModule {
         IncidentsModule,
         NotificationsModule,
         AlertingModule,
+        TelemetryModule,
         StreamModule,
         HealthModule,
         ...extraImports,

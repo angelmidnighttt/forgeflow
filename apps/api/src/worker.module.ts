@@ -8,6 +8,7 @@ import { IntegrationsModule } from './modules/integrations/integrations.module.j
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { OutboxWorkerService } from './modules/outbox/outbox-worker.service.js';
 import { OutboxModule } from './modules/outbox/outbox.module.js';
+import { TelemetryModule } from './modules/telemetry/telemetry.module.js';
 
 /** The worker process (worker.ts): the outbox loop and the handlers it calls. No HTTP. */
 @Module({})
@@ -23,6 +24,7 @@ export class WorkerModule {
         GithubModule,
         NotificationsModule,
         AlertingModule,
+        TelemetryModule,
       ],
       providers: [OutboxWorkerService],
     };

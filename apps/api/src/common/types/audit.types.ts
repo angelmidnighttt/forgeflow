@@ -21,7 +21,9 @@ export type AuditTargetType =
   | 'deployment'
   | 'incident'
   | 'alert_rule'
-  | 'notification_rule';
+  | 'notification_rule'
+  | 'query_template'
+  | 'investigation';
 
 /** One entry to add to an organization's audit trail. */
 export interface AuditEntry {

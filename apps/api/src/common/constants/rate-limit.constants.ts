@@ -44,4 +44,9 @@ export const RATE_LIMITS = {
    * addresses, so it is generous; it caps a leaked token or a looping pipeline.
    */
   reportPerIp: { name: 'report-ip', limit: 600, windowMs: MINUTE_MS, by: 'ip' },
+  /**
+   * Requests ForgeFlow makes to outside systems on one person's demand (testing a datasource,
+   * gathering evidence again): a guard against using ForgeFlow to hammer someone's server.
+   */
+  outboundPerUser: { name: 'outbound-user', limit: 30, windowMs: 10 * MINUTE_MS, by: 'user' },
 } as const satisfies Record<string, RateLimitRule>;

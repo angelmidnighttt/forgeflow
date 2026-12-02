@@ -10,3 +10,4 @@ export * from './integrations.js';
 export * from './organizations.js';
 export * from './projects.js';
 export * from './rbac.js';
+export * from './telemetry.js';

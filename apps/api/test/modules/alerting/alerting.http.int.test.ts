@@ -20,7 +20,7 @@ import {
   webhookDeliveries,
   type DatabaseHandle,
 } from '@forgeflow/database';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type request from 'supertest';
 import { createApp } from '../../../src/app.factory.js';
 import { DATABASE } from '../../../src/common/constants/injection-tokens.js';
@@ -277,6 +277,34 @@ describe('alert sources', () => {
 
     const invalid = await send(s.source, { status: 'firing', alerts: [] }).expect(400);
     expect(invalid.body.error.code).toBe('VALIDATION_FAILED');
+  });
+
+  it('keep the trace context of the request in the queued event (and the old call works)', async () => {
+    const s = await setup();
+    const trace = { traceparent: '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01' };
+    const body = JSON.stringify(alertmanagerBody([{ labels: { alertname: 'Traced' } }]));
+    const eventOf = async (deliveryId: string) => {
+      const [delivery] = await database.db
+        .select()
+        .from(webhookDeliveries)
+        .where(eq(webhookDeliveries.id, deliveryId));
+      const [event] = await database.db
+        .select()
+        .from(outboxEvents)
+        .where(eq(outboxEvents.id, delivery!.outboxEventId!));
+      return event!;
+    };
+    const traced = await database.db.execute<{ delivery_id: string }>(
+      sql`select * from forgeflow_record_alert_delivery(${s.source.integrationId}::uuid,
+        ${randomUUID()}, ${body}::jsonb, ${JSON.stringify(trace)}::jsonb)`,
+    );
+    expect((await eventOf(traced.rows[0]!.delivery_id)).payload._trace).toEqual(trace);
+    // The api of the version before calls it without the trace (while a deploy runs).
+    const plain = await database.db.execute<{ delivery_id: string }>(
+      sql`select * from forgeflow_record_alert_delivery(${s.source.integrationId}::uuid,
+        ${randomUUID()}, ${body}::jsonb)`,
+    );
+    expect((await eventOf(plain.rows[0]!.delivery_id)).payload).not.toHaveProperty('_trace');
   });
 });
 

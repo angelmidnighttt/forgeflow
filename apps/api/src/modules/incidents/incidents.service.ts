@@ -28,6 +28,7 @@ import {
 } from '@forgeflow/database';
 import { and, asc, desc, eq, gte, inArray, lte, ne, sql } from 'drizzle-orm';
 import { DATABASE } from '../../common/constants/injection-tokens.js';
+import { OPENED_INVESTIGATION_DELAY_SECONDS } from '../../common/constants/telemetry.constants.js';
 import type {
   AlertMention,
   CreateIncidentOutcome,
@@ -47,6 +48,7 @@ import { announceIncident } from '../../common/utils/incident-stream.util.js';
 import { nonMembers, targetProblem } from '../../common/utils/organization-scope.util.js';
 import { AuditService } from '../audit/audit.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { InvestigationsService } from '../telemetry/investigations.service.js';
 
 /** Deployments of the environment this long before an incident starts join its timeline. */
 export const DEPLOYMENT_WINDOW_MINUTES = 60;
@@ -67,6 +69,7 @@ export class IncidentsService {
     @Inject(DATABASE) private readonly database: DatabaseHandle,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
+    @Inject(InvestigationsService) private readonly investigations: InvestigationsService,
   ) {}
 
   // ------------------------------------------------------------------------- from alerts (worker)
@@ -131,6 +134,14 @@ export class IncidentsService {
         metadata: { title: row.title, severity: row.severity, source: 'alert', alert: alert.name },
       });
       await this.notifications.onIncidentEvent(tx, row, 'incident.opened');
+      // Evidence of the moment it fired, once the backends have had it for a bit.
+      await this.investigations.schedule(
+        tx,
+        row,
+        'incident_opened',
+        null,
+        OPENED_INVESTIGATION_DELAY_SECONDS,
+      );
     } else if (severityRank(alert.severity) > severityRank(row.severity)) {
       // A worse alert makes the incident worse; a milder one never makes it milder.
       await tx
@@ -243,6 +254,7 @@ export class IncidentsService {
         metadata: { title: row.title, severity: row.severity, source: 'manual' },
       });
       await this.notifications.onIncidentEvent(tx, row, 'incident.opened');
+      await this.investigations.schedule(tx, row, 'incident_opened', actor.userId);
       await announceIncident(tx, organizationId, row.id, 'created');
       const [incident] = await this.views(tx, [row]);
       return { status: 'created' as const, incident: incident! };

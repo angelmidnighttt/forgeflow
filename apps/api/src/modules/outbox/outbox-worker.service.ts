@@ -13,6 +13,7 @@ import {
 import type { DatabaseHandle } from '@forgeflow/database';
 import type pg from 'pg';
 import { DATABASE } from '../../common/constants/injection-tokens.js';
+import { INVESTIGATION_COLLECT_TOPIC } from '../../common/constants/telemetry.constants.js';
 import type {
   ClaimedOutboxEvent,
   OutboxHandler,
@@ -34,6 +35,7 @@ import {
   NotificationsService,
 } from '../notifications/notifications.service.js';
 import { ErrorReporterService } from '../ops/error-reporter.service.js';
+import { InvestigationsService } from '../telemetry/investigations.service.js';
 import { OUTBOX_CHANNEL, OutboxService } from './outbox.service.js';
 
 const DEFAULT_OPTIONS: OutboxProcessorOptions = {
@@ -200,6 +202,7 @@ export class OutboxWorkerService implements OnApplicationShutdown {
     @Inject(GithubReconcileService) private readonly reconcile: GithubReconcileService,
     @Inject(AlertsService) alerts: AlertsService,
     @Inject(NotificationsService) notifications: NotificationsService,
+    @Inject(InvestigationsService) investigations: InvestigationsService,
     @Inject(ErrorReporterService) private readonly reporter: ErrorReporterService,
   ) {
     const handlers = new Map<string, OutboxHandler>([
@@ -207,6 +210,7 @@ export class OutboxWorkerService implements OnApplicationShutdown {
       ['github.reconcile', (event) => reconcile.handle(event)],
       [ALERTS_RECEIVED_TOPIC, (event) => alerts.handle(event)],
       [NOTIFICATION_EMAIL_TOPIC, (event) => notifications.handle(event)],
+      [INVESTIGATION_COLLECT_TOPIC, (event) => investigations.handle(event)],
     ]);
     this.processor = new OutboxProcessor(
       outbox,

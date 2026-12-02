@@ -37,10 +37,18 @@ export class OutboxService {
     @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
-  /** Adds an event within `tx` (the producer's transaction and tenant context) and wakes workers. */
+  /**
+   * Adds an event within `tx` (the producer's transaction and tenant context) and wakes workers.
+   * `availableAt` holds it back until then.
+   */
   async enqueue(
     tx: DbExecutor,
-    event: { organizationId: string; topic: string; payload: Record<string, unknown> },
+    event: {
+      organizationId: string;
+      topic: string;
+      payload: Record<string, unknown>;
+      availableAt?: Date;
+    },
   ): Promise<string> {
     const [row] = await tx
       .insert(outboxEvents)

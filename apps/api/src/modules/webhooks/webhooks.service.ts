@@ -3,6 +3,7 @@ import type { WebhookDelivery } from '@forgeflow/contracts';
 import { outboxEvents, webhookDeliveries, type DatabaseHandle } from '@forgeflow/database';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { DATABASE } from '../../common/constants/injection-tokens.js';
+import { activeTraceJson } from '../../common/utils/outbox.util.js';
 
 export interface IncomingWebhook {
   provider: 'github';
@@ -26,7 +27,8 @@ export class WebhooksService {
     const result = await this.database.db.execute<{ delivery_id: string; created: boolean }>(
       sql`select * from forgeflow_record_webhook_delivery(
         ${webhook.provider}, ${webhook.deliveryId}, ${webhook.event}, ${webhook.action},
-        ${webhook.installationId}, ${JSON.stringify(webhook.payload)}::jsonb)`,
+        ${webhook.installationId}, ${JSON.stringify(webhook.payload)}::jsonb,
+        ${activeTraceJson()}::jsonb)`,
     );
     const row = result.rows[0];
     if (!row) throw new Error('Recording the webhook delivery returned no row');

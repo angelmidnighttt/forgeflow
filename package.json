@@ -5,7 +5,7 @@
   "type": "module",
   "description": "ForgeFlow: deployment, incident and remediation control plane",
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.19.0"
   },
   "workspaces": [
     "packages/*",

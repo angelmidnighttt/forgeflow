@@ -42,6 +42,7 @@ import { errorMessage } from '@/features/auth/messages';
 import { safeHref } from '@/features/integrations/labels';
 import { useOrganization } from '@/features/organizations/components/organization-scope';
 import { organizationsApi } from '@/features/organizations/organizations-api';
+import { EvidenceCard } from '@/features/telemetry/components/evidence-card';
 import { ApiError } from '@/lib/api-client';
 import { incidentsApi } from '../incidents-api';
 import {
@@ -95,11 +96,18 @@ export function IncidentView() {
       .catch(() => setMembers([]));
   }, [withAccessToken, organization.id, mayManage]);
 
+  /** Counts the stream's news of this incident, so the evidence reloads with it. */
+  const [streamTick, setStreamTick] = useState(0);
   const live = useIncidentStream(organization.id, {
     onIncident: (event) => {
-      if (event.incidentId === incidentId) void load();
+      if (event.incidentId !== incidentId) return;
+      void load();
+      setStreamTick((n) => n + 1);
     },
-    onResync: () => void load(),
+    onResync: () => {
+      void load();
+      setStreamTick((n) => n + 1);
+    },
   });
 
   async function change(body: Omit<UpdateIncidentRequest, 'version'>) {
@@ -266,6 +274,12 @@ export function IncidentView() {
           )}
         </CardContent>
       </Card>
+
+      <EvidenceCard
+        incidentId={incident.id}
+        startedAt={incident.startedAt}
+        refreshKey={streamTick}
+      />
 
       <Card>
         <CardHeader>

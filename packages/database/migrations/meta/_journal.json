@@ -176,6 +176,20 @@
       "when": 1796009127317,
       "tag": "0024_incidents_row_level_security",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796180292542,
+      "tag": "0025_query_templates_and_evidence",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796180315280,
+      "tag": "0026_telemetry_row_level_security",
+      "breakpoints": true
     }
   ]
 }

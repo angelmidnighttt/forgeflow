@@ -38,6 +38,13 @@ export const AUDIT_ACTIONS = [
   'notification_rule.created',
   'notification_rule.updated',
   'notification_rule.deleted',
+  'datasource.created',
+  'datasource.updated',
+  'datasource.deleted',
+  'query_template.created',
+  'query_template.updated',
+  'query_template.deleted',
+  'investigation.requested',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

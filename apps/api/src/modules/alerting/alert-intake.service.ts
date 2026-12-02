@@ -9,6 +9,7 @@ import type {
   AlertIntegrationKind,
 } from '../../common/types/alerting.types.js';
 import { deliveryIdOf, normalizeAlertmanager } from '../../common/utils/alerts.util.js';
+import { activeTraceJson } from '../../common/utils/outbox.util.js';
 import { isNoDataFound } from '../../common/utils/pg-error.util.js';
 import { IntegrationSecretsService } from '../integrations/integration-secrets.service.js';
 
@@ -75,7 +76,8 @@ export class AlertIntakeService {
     try {
       recorded = await this.database.db.execute<{ delivery_id: string; created: boolean }>(
         sql`select * from forgeflow_record_alert_delivery(
-          ${integrationId}::uuid, ${deliveryId}, ${JSON.stringify(body)}::jsonb)`,
+          ${integrationId}::uuid, ${deliveryId}, ${JSON.stringify(body)}::jsonb,
+          ${activeTraceJson()}::jsonb)`,
       );
     } catch (error) {
       // Disabled or deleted since the token was checked.

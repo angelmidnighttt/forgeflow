@@ -108,6 +108,14 @@ const DESCRIBE: Record<string, (m: Metadata) => string> = {
   'notification_rule.created': (m) => `Thêm quy tắc thông báo ${quoted(m, 'rule')}`,
   'notification_rule.updated': (m) => `Sửa quy tắc thông báo ${quoted(m, 'rule')}`,
   'notification_rule.deleted': (m) => `Xoá quy tắc thông báo ${quoted(m, 'rule')}`,
+  'datasource.created': (m) =>
+    `Kết nối nguồn dữ liệu ${quoted(m, 'datasource')} (${text(m, 'kind')})`,
+  'datasource.updated': (m) => `Sửa nguồn dữ liệu ${quoted(m, 'datasource')}`,
+  'datasource.deleted': (m) => `Xoá nguồn dữ liệu ${quoted(m, 'datasource')}`,
+  'query_template.created': (m) => `Thêm truy vấn mẫu ${quoted(m, 'template')}`,
+  'query_template.updated': (m) => `Sửa truy vấn mẫu ${quoted(m, 'template')}`,
+  'query_template.deleted': (m) => `Xoá truy vấn mẫu ${quoted(m, 'template')}`,
+  'investigation.requested': (m) => `Thu thập lại bằng chứng cho incident ${quoted(m, 'title')}`,
 };
 
 function statusLabel(metadata: Metadata, key: string): string {

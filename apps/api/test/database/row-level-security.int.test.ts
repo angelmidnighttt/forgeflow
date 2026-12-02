@@ -111,6 +111,7 @@ describe('every tenant table', () => {
 
     expect(tables.rows.map((t) => t.relname)).toEqual(
       expect.arrayContaining([
+        'ai_evidence',
         'alert_rules',
         'alerts',
         'environments',
@@ -119,12 +120,14 @@ describe('every tenant table', () => {
         'incidents',
         'integration_secrets',
         'integrations',
+        'investigations',
         'invitations',
         'memberships',
         'notification_deliveries',
         'notification_rules',
         'organizations',
         'projects',
+        'query_templates',
       ]),
     );
     for (const table of tables.rows) {

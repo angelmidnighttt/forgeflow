@@ -5,12 +5,15 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module.js';
+import type { AddressPolicy } from './common/utils/address-policy.util.js';
 import { API_PREFIX } from './common/constants/http.constants.js';
 import type { ApiEnv } from './config/env.js';
 
 export interface CreateAppOptions {
   /** Extra modules mounted next to the app's own (tests use this for test-only routes). */
   imports?: Array<Type | DynamicModule>;
+  /** Which addresses datasources may have; tests allow loopback for their fake backends. */
+  addressPolicy?: AddressPolicy;
 }
 
 /** Builds the configured Nest application. Shared by main.ts and the HTTP tests. */
@@ -20,7 +23,7 @@ export async function createApp(
 ): Promise<INestApplication> {
   // rawBody: webhook signatures are checked against the exact bytes received.
   const app = await NestFactory.create<NestExpressApplication>(
-    AppModule.forRoot(env, options.imports),
+    AppModule.forRoot(env, options.imports, options.addressPolicy),
     { bufferLogs: true, rawBody: true },
   );
   // GitHub webhook payloads go beyond the default 100 kB.

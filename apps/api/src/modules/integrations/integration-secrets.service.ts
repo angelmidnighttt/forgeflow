@@ -222,6 +222,24 @@ export class IntegrationSecretsService {
     );
   }
 
+  /**
+   * Revokes, within `tx`, the versions in use of the secrets `names` of an integration (a
+   * credential its settings no longer use). The caller audits the change it is part of.
+   */
+  async revokeActive(tx: DbExecutor, integrationId: string, names: string[]): Promise<void> {
+    if (names.length === 0) return;
+    await tx
+      .update(integrationSecrets)
+      .set({ revokedAt: sql`now()` })
+      .where(
+        and(
+          eq(integrationSecrets.integrationId, integrationId),
+          inArray(integrationSecrets.name, names),
+          isNull(integrationSecrets.revokedAt),
+        ),
+      );
+  }
+
   /** The secrets of `integrationIds` (latest version of each name), grouped by integration. */
   async metadataOf(
     db: DbExecutor,

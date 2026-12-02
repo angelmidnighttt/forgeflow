@@ -6,11 +6,26 @@ import { context, propagation } from '@opentelemetry/api';
  */
 export const TRACE_KEY = '_trace';
 
-/** `payload` with the active trace context, when there is one. */
-export function withTraceContext(payload: Record<string, unknown>): Record<string, unknown> {
+/** The active trace context (traceparent, tracestate), or null when there is none. */
+export function activeTraceCarrier(): Record<string, string> | null {
   const carrier: Record<string, string> = {};
   propagation.inject(context.active(), carrier);
-  return carrier.traceparent ? { ...payload, [TRACE_KEY]: carrier } : payload;
+  return carrier.traceparent ? carrier : null;
+}
+
+/** `payload` with the active trace context, when there is one. */
+export function withTraceContext(payload: Record<string, unknown>): Record<string, unknown> {
+  const carrier = activeTraceCarrier();
+  return carrier ? { ...payload, [TRACE_KEY]: carrier } : payload;
+}
+
+/**
+ * The active trace context as JSON for the SQL functions that queue webhook events (their
+ * `p_trace`), or null.
+ */
+export function activeTraceJson(): string | null {
+  const carrier = activeTraceCarrier();
+  return carrier ? JSON.stringify(carrier) : null;
 }
 
 /** The trace context an event carries, for propagation.extract. */

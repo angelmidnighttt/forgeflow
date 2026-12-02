@@ -6,6 +6,10 @@ Mọi thay đổi đáng chú ý của ForgeFlow được ghi ở đây. Định
 
 ### Thêm
 
+- **Bằng chứng cho incident** (Phase 4): nguồn dữ liệu Prometheus, Loki, Tempo của organization (trang Tích hợp; xác thực Basic hoặc Bearer, mật khẩu / token mã hoá như secret, kiểm tra kết nối); mỗi project tối đa 10 truy vấn PromQL / LogQL / TraceQL với placeholder lấy từ incident (`{{label.service}}`…, escape trong chuỗi). Khi incident mở (và khi bấm **Thu thập lại**), worker chạy các truy vấn trên khoảng 30 phút trước tới 30 phút sau lúc incident bắt đầu (`investigation.collect`) và lưu kết quả có giới hạn: 5 series × 240 điểm, 100 dòng log đã che bí mật, 20 trace (3 trace kèm span), cùng các lần deploy quanh đó. Trang incident có thẻ **Bằng chứng**: biểu đồ metric đánh dấu lúc bắt đầu và các lần deploy, log, trace dạng thác span. Một nguồn lỗi chỉ thành bằng chứng "Lỗi", không ảnh hưởng incident.
+- **Chặn SSRF khi gọi nguồn dữ liệu**: chỉ kết nối tới địa chỉ công khai (kiểm tra IP literal trước khi gọi và mọi địa chỉ DNS trả về ngay lúc kết nối, chống DNS rebinding), không theo chuyển hướng, không qua proxy, giới hạn 10 giây và 4 MB mỗi request, circuit breaker mỗi nguồn (3 lỗi liên tiếp → nghỉ 2 phút).
+- Trace của webhook GitHub và alert nối tiếp sang việc nền của worker (context lưu cùng sự kiện outbox).
+- `guides/telemetry.md`. `examples/demo-app`: trace (Tempo) và log (Loki) qua OTLP, mỗi log mang `trace_id`; stack demo thêm Loki 3.7 và Tempo 2.10, mở API đọc của Prometheus / Loki / Tempo ở `prometheus.demo.<host>`, `loki.demo.<host>`, `tempo.demo.<host>` sau basic auth.
 - **Email báo lỗi cho người vận hành** (`OPS_ALERT_EMAILS`): một request kết thúc bằng lỗi 500 không lường trước, một việc nền bị bỏ (dead), vòng lặp worker lỗi (DB không với tới) hay process crash đều gửi email kèm route / job, `requestId`, phiên bản, stack trace và lệnh xem log. Gửi thẳng qua SMTP (không qua DB); cùng một lỗi chỉ gửi lần đầu, sau đó tối đa 1 email mỗi giờ kèm số lần lặp; tối đa 20 email mỗi giờ. Lỗi 4xx và 5xx trả có chủ đích (503 khi SMTP lỗi…) không gửi.
 - **Kiểm tra uptime từ bên ngoài** (`.github/workflows/uptime.yml`): mỗi 15 phút gọi các URL trong `UPTIME_URLS`, thử 3 lần; lỗi thì run fail (GitHub gửi email) và gửi email qua SMTP nếu có các secret `ALERT_*`.
 - **Trace** (OpenTelemetry) của api và worker, xem trong Jaeger trên server (chỉ mở ở loopback, xem qua SSH tunnel; giữ 20.000 trace gần nhất trong bộ nhớ): request HTTP (trừ health check và live stream), handler, truy vấn PostgreSQL và lời gọi ra ngoài (GitHub) trong request / việc nền; mỗi việc nền là một span, nối vào trace của request đã tạo ra nó. Dòng log trong một span có `trace_id`, email báo lỗi cũng vậy. Tắt bằng `OTEL_EXPORTER_OTLP_ENDPOINT=` rỗng.
@@ -16,6 +20,8 @@ Mọi thay đổi đáng chú ý của ForgeFlow được ghi ở đây. Định
 - `.env`: thêm `OPS_ALERT_EMAILS` (địa chỉ nhận email báo lỗi). Service mới `jaeger` (khoảng 50–200 MB RAM) chạy cùng lần deploy.
 - Chạy lại `infra/production/scripts/bootstrap.sh` (hoặc làm tay hai phần): cấu hình journald `/etc/systemd/journald.conf.d/forgeflow.conf`, lệnh `/usr/local/bin/forgeflow-logs`. Lần deploy đầu sau đó tạo lại mọi container (đổi log driver), kể cả PostgreSQL (khởi động lại vài giây).
 - GitHub: biến `UPTIME_URLS`; secret `ALERT_SMTP_URL`, `ALERT_MAIL_FROM`, `ALERT_MAIL_TO` (tuỳ chọn).
+- Migration 0025, 0026 (bảng truy vấn mẫu, lần thu thập, bằng chứng; RLS; hàm ghi webhook nhận thêm trace context, lời gọi kiểu cũ vẫn chạy trong lúc deploy) tự chạy khi deploy. Node của image api cần ≥ 22.19.
+- Demo-app: cài lại `/usr/local/bin/forgeflow-demo-deploy` từ `deploy/demo-deploy.sh` mới (chạy lại `deploy/bootstrap.sh`, hoặc chép riêng script), rồi deploy lại: lần đầu nó tạo `TELEMETRY_USER` / `TELEMETRY_PASSWORD` trong `/opt/forgeflow-demo/.env` (dùng cho nguồn dữ liệu trong ForgeFlow), chạy Loki và Tempo (thêm khoảng 300–500 MB RAM) và cài `/opt/caddy-sites/demo-telemetry.caddy`.
 
 ## [v0.3] — 2026-11-30
 

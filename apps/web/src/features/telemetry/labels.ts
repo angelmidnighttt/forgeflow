@@ -87,8 +87,9 @@ export const TEMPLATE_SAMPLES: Record<
   metric: [
     {
       name: 'Tỉ lệ request lỗi 5xx',
+      // `or vector(0)`: 0 before the first 5xx, instead of no line at all.
       query:
-        'sum by (job) (rate(http_requests_total{job="{{label.job}}", status=~"5.."}[5m]))\n/ sum by (job) (rate(http_requests_total{job="{{label.job}}"}[5m]))',
+        '(sum(rate(http_requests_total{job="{{label.job}}", status=~"5.."}[5m])) or vector(0))\n/ sum(rate(http_requests_total{job="{{label.job}}"}[5m]))',
       hint: 'Cần alert có label job.',
     },
     {

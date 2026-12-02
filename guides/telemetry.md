@@ -46,8 +46,9 @@ Truy vấn dùng được các placeholder, lấy từ incident:
 Đặt placeholder **trong dấu nháy kép**: giá trị được escape cho chuỗi trong PromQL / LogQL / TraceQL, nên một label lạ không thể đổi câu truy vấn. Thiếu giá trị (incident mở tay không có alert, alert không có label đó) thì truy vấn **không chạy** và bằng chứng ghi rõ lý do, thay vì chạy một truy vấn rộng hơn ý bạn.
 
 ```promql
-# Metric (Prometheus)
-sum by (pod) (rate(http_requests_total{job="{{label.job}}", status=~"5.."}[5m]))
+# Metric (Prometheus): tỉ lệ lỗi; `or vector(0)` cho đường 0 trước khi có lỗi 5xx đầu tiên
+(sum(rate(http_requests_total{job="{{label.job}}", status=~"5.."}[5m])) or vector(0))
+/ sum(rate(http_requests_total{job="{{label.job}}"}[5m]))
 ```
 
 ```logql

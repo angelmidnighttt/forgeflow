@@ -116,6 +116,10 @@ const DESCRIBE: Record<string, (m: Metadata) => string> = {
   'query_template.updated': (m) => `Sửa truy vấn mẫu ${quoted(m, 'template')}`,
   'query_template.deleted': (m) => `Xoá truy vấn mẫu ${quoted(m, 'template')}`,
   'investigation.requested': (m) => `Thu thập lại bằng chứng cho incident ${quoted(m, 'title')}`,
+  'workflow.cancel_requested': (m) => `Yêu cầu huỷ workflow run ${quoted(m, 'run')}`,
+  'workflow.retried': (m) => `Chạy lại workflow run ${quoted(m, 'run')}`,
+  'workflow.signal_sent': (m) =>
+    `Gửi tín hiệu ${quoted(m, 'signal')} tới workflow run ${quoted(m, 'run')}`,
 };
 
 function statusLabel(metadata: Metadata, key: string): string {

@@ -2,17 +2,18 @@
 # ForgeFlow's log lines from the server's journal (compose.yml sends them there), kept across
 # deploys for 30 days. As root (bootstrap.sh links it as /usr/local/bin/forgeflow-logs):
 #   forgeflow-logs <request id or any text>   the lines that mention it, every service, 7 days
-#   forgeflow-logs --errors                   warnings and errors of the api and the worker, 1 hour
-#   forgeflow-logs --follow [service…]        new lines as they come (api worker web caddy postgres)
+#   forgeflow-logs --errors                   warnings and errors of the api and the workers, 1 hour
+#   forgeflow-logs --follow [service…]        new lines as they come (api worker workflow-worker
+#                                             web caddy postgres prometheus alertmanager)
 # --since / --until take journalctl's times: "2026-12-01 08:15", "2h ago", today, yesterday.
 # Lines are JSON after the time and the container: pipe them to jq for more.
 set -euo pipefail
 
 project=${FORGEFLOW_PROJECT:-forgeflow}
-all=(api worker web caddy postgres)
+all=(api worker workflow-worker web caddy postgres prometheus alertmanager)
 
 usage() {
-  sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
@@ -63,7 +64,7 @@ case $mode in
     exec journalctl --no-pager -o short-iso -n 50 -f "${ids[@]}"
     ;;
   errors)
-    mapfile -t ids < <(identifiers api worker)
+    mapfile -t ids < <(identifiers api worker workflow-worker)
     # pino levels: 40 warn, 50 error, 60 fatal.
     journalctl --no-pager -o short-iso "${range[@]}" "${ids[@]}" |
       grep -E '"level":(40|50|60)[,}]' || echo '(no warnings or errors)'

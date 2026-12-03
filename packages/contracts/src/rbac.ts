@@ -48,6 +48,10 @@ export const PERMISSIONS = {
   'incidents.manage': ['owner', 'admin', 'member'],
   /** Connect alert sources, edit the label rules and who is emailed about incidents. */
   'alerting.manage': MANAGERS,
+  /** See the organization's workflow runs (steps, inputs and outputs, redacted). */
+  'workflows.read': MANAGERS,
+  /** Cancel, retry and signal workflow runs by hand. */
+  'workflows.manage': MANAGERS,
 } as const satisfies Record<string, readonly OrganizationRole[]>;
 export type Permission = keyof typeof PERMISSIONS;
 

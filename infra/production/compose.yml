@@ -6,7 +6,7 @@ name: forgeflow
 
 x-api-image: &api-image ${FORGEFLOW_IMAGES:?set FORGEFLOW_IMAGES in .env}-api:${FORGEFLOW_VERSION:?}
 
-# Settings the api and the worker share (same image, same code).
+# Settings the api and the workers share (same image, same code).
 x-app-environment: &app-environment
   NODE_ENV: production
   APP_VERSION: ${FORGEFLOW_VERSION:?}
@@ -20,7 +20,7 @@ x-app-environment: &app-environment
   MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM in .env}
   # Who is emailed when ForgeFlow itself fails (empty: nobody).
   OPS_ALERT_EMAILS: ${OPS_ALERT_EMAILS:-}
-  # Traces of the api and the worker go to Jaeger (apps/api/src/instrumentation.ts); set it empty
+  # Traces of the api and the workers go to Jaeger (apps/api/src/instrumentation.ts); set it empty
   # in .env to turn tracing off.
   OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://jaeger:4318}
   GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
@@ -101,6 +101,21 @@ services:
       SECRET_ENCRYPTION_KEYS: ${SECRET_ENCRYPTION_KEYS:?}
     command: ['node', 'apps/api/dist/scripts/rewrap-secrets.js']
 
+  # Writes Alertmanager's configuration from SMTP_URL, MAIL_FROM and OPS_ALERT_EMAILS (YAML cannot
+  # read the environment), into the volume Alertmanager reads. As root: the volume is root's.
+  alertmanager-config:
+    image: *api-image
+    profiles: [jobs]
+    user: '0'
+    environment:
+      NODE_ENV: production
+      SMTP_URL: ${SMTP_URL:?}
+      MAIL_FROM: ${MAIL_FROM:?}
+      OPS_ALERT_EMAILS: ${OPS_ALERT_EMAILS:-}
+    volumes:
+      - alertmanager_config:/config
+    command: ['node', 'apps/api/dist/scripts/alertmanager-config.js', '/config/alertmanager.yml']
+
   api:
     image: *api-image
     restart: unless-stopped
@@ -152,6 +167,39 @@ services:
       start_interval: 2s
       retries: 3
 
+  # The durable workflow engine (packages/workflow-engine): runs such as gathering an incident's
+  # evidence, step by step. Its metrics (port 9464) are for Prometheus below, on this network only.
+  workflow-worker:
+    image: *api-image
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *app-environment
+      OTEL_SERVICE_NAME: forgeflow-workflow-worker
+      WORKFLOW_CONCURRENCY: ${WORKFLOW_CONCURRENCY:-4}
+      WORKFLOW_RETENTION_DAYS: ${WORKFLOW_RETENTION_DAYS:-30}
+    command:
+      [
+        'node',
+        '--enable-source-maps',
+        '--import',
+        './apps/api/dist/instrumentation.js',
+        'apps/api/dist/workflow-worker.js',
+      ]
+    # On SIGTERM it lets the steps in hand finish (up to 20 seconds), then hands the rest back.
+    stop_grace_period: 30s
+    healthcheck:
+      # Touched every 5 seconds while the worker runs.
+      test: ['CMD-SHELL', 'test -n "$(find /tmp/forgeflow-workflow-worker.alive -mmin -1)"']
+      interval: 15s
+      timeout: 3s
+      start_period: 30s
+      start_interval: 2s
+      retries: 3
+
   web:
     image: ${FORGEFLOW_IMAGES:?}-web:${FORGEFLOW_VERSION:?}
     restart: unless-stopped
@@ -177,8 +225,56 @@ services:
     ports:
       - '127.0.0.1:16686:16686'
 
+  # ForgeFlow's own metrics and alerts (prometheus/): the workflow worker, scraped every 30
+  # seconds, kept 15 days. Alerts go to Alertmanager, which emails OPS_ALERT_EMAILS. Both UIs are
+  # on the server's loopback only, like Jaeger's: ssh -L 9090:127.0.0.1:9090 root@<server>.
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 384m
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=1GB
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus_data:/prometheus
+    ports:
+      - '127.0.0.1:9090:9090'
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:9090/-/ready']
+      interval: 15s
+      timeout: 3s
+      start_period: 30s
+      start_interval: 2s
+      retries: 3
+
+  # Its configuration is written by the alertmanager-config job (deploy.sh runs it first).
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 128m
+    command:
+      - --config.file=/config/alertmanager.yml
+      - --storage.path=/alertmanager
+    volumes:
+      - alertmanager_config:/config:ro
+      - alertmanager_data:/alertmanager
+    ports:
+      - '127.0.0.1:9093:9093'
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:9093/-/ready']
+      interval: 15s
+      timeout: 3s
+      start_period: 30s
+      start_interval: 2s
+      retries: 3
+
   # The only service with ports on public addresses. Docker's port rules bypass ufw, so nothing
-  # else may publish one there (Jaeger's is on loopback).
+  # else may publish one there (Jaeger's, Prometheus's and Alertmanager's are on loopback).
   caddy:
     image: caddy:2.10-alpine
     restart: unless-stopped
@@ -207,3 +303,7 @@ volumes:
   # Certificates and the ACME account: keep them, or Let's Encrypt rate limits may bite.
   caddy_data:
   caddy_config:
+  prometheus_data:
+  # alertmanager.yml (written at each deploy) and Alertmanager's silences.
+  alertmanager_config:
+  alertmanager_data:

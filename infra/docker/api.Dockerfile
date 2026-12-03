@@ -11,6 +11,7 @@ COPY package.json package-lock.json ./
 COPY packages/config/package.json packages/config/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/database/package.json packages/database/
+COPY packages/workflow-engine/package.json packages/workflow-engine/
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 
@@ -40,6 +41,8 @@ COPY --from=build /app/packages/contracts/dist ./packages/contracts/dist
 COPY --from=build /app/packages/database/package.json ./packages/database/package.json
 COPY --from=build /app/packages/database/dist ./packages/database/dist
 COPY --from=build /app/packages/database/migrations ./packages/database/migrations
+COPY --from=build /app/packages/workflow-engine/package.json ./packages/workflow-engine/package.json
+COPY --from=build /app/packages/workflow-engine/dist ./packages/workflow-engine/dist
 COPY --from=build /app/apps/api/package.json ./apps/api/package.json
 COPY --from=build /app/apps/api/dist ./apps/api/dist
 USER node
@@ -47,4 +50,6 @@ EXPOSE 4000
 # Migrations run as a separate step before a new version takes traffic:
 #   docker run --rm -e MIGRATION_DATABASE_URL=... forgeflow-api node packages/database/dist/scripts/migrate.js
 # instrumentation.js turns tracing on when OTEL_EXPORTER_OTLP_ENDPOINT is set (compose.yml).
+# The same image runs the workflow worker (compose service workflow-worker):
+#   node --enable-source-maps --import ./apps/api/dist/instrumentation.js apps/api/dist/workflow-worker.js
 CMD ["node", "--enable-source-maps", "--import", "./apps/api/dist/instrumentation.js", "apps/api/dist/main.js"]

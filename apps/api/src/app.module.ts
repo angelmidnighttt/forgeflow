@@ -1,5 +1,6 @@
 import { Module, type DynamicModule, type Type } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { currentWorkflowScope } from '@forgeflow/workflow-engine';
 import { LoggerModule } from 'nestjs-pino';
 import { QUIET_PATHS, REDACTED_LOG_PATHS } from './common/constants/http.constants.js';
 import { redactRequestLog } from './common/utils/log-redaction.util.js';
@@ -31,6 +32,7 @@ import { ProjectsModule } from './modules/projects/projects.module.js';
 import { RateLimitModule } from './modules/rate-limit/rate-limit.module.js';
 import { StreamModule } from './modules/stream/stream.module.js';
 import { TelemetryModule } from './modules/telemetry/telemetry.module.js';
+import { WorkflowsModule } from './modules/workflows/workflows.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 import { WebhooksModule } from './modules/webhooks/webhooks.module.js';
 
@@ -61,6 +63,11 @@ export function coreImports(
         redact: { paths: REDACTED_LOG_PATHS, censor: '[REDACTED]' },
         // OAuth codes and states in callback URLs: one-time, but no business in a log.
         serializers: { req: redactRequestLog },
+        // Lines written while a workflow runs name the run and the step, tracing on or off.
+        mixin: () => {
+          const scope = currentWorkflowScope();
+          return scope ? { run_id: scope.runId, step_key: scope.stepKey } : {};
+        },
         ...(env.NODE_ENV === 'development'
           ? { transport: { target: 'pino-pretty', options: { singleLine: true } } }
           : {}),
@@ -97,6 +104,7 @@ export class AppModule {
         NotificationsModule,
         AlertingModule,
         TelemetryModule,
+        WorkflowsModule,
         StreamModule,
         HealthModule,
         ...extraImports,

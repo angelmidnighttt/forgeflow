@@ -42,7 +42,7 @@ export function errorFingerprint(error: unknown, context: ErrorContext): string 
     context.process,
     err.name,
     where,
-    context.route ?? context.topic ?? '',
+    context.route ?? context.topic ?? context.workflow ?? '',
   ];
   return createHash('sha256').update(parts.join('|')).digest('hex').slice(0, 12);
 }

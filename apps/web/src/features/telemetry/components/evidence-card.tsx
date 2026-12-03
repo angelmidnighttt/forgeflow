@@ -10,6 +10,7 @@ import {
   type TraceData,
 } from '@forgeflow/contracts';
 import { AlertTriangle, ExternalLink, RefreshCw } from 'lucide-react';
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -148,6 +149,17 @@ export function EvidenceCard({
                     : 'Thu thập khi incident mở'
                 }, ${formatDateTime(investigation.createdAt)}.`
               : 'Metric, log, trace và các lần deploy quanh lúc incident bắt đầu.'}
+            {investigation && can(organization.role, 'workflows.read') ? (
+              <>
+                {' '}
+                <Link
+                  href={`/orgs/${organization.id}/workflows/${encodeURIComponent(`investigation:${investigation.id}`)}`}
+                  className="underline underline-offset-2 hover:text-foreground"
+                >
+                  Xem từng bước
+                </Link>
+              </>
+            ) : null}
           </CardDescription>
         </div>
         {mayManage ? (

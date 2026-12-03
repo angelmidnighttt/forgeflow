@@ -10,3 +10,4 @@ export * from './projects.js';
 export * from './rate-limits.js';
 export * from './tenancy.js';
 export * from './telemetry.js';
+export * from './workflow.js';

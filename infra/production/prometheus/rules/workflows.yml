@@ -1,0 +1,59 @@
+# Alerts about ForgeFlow's workflow engine, emailed to OPS_ALERT_EMAILS by Alertmanager.
+# The counters start at the worker's start and only exist once something was counted, so a
+# rule on increase() stays silent until then.
+groups:
+  - name: forgeflow-workflows
+    rules:
+      - alert: WorkflowWorkerDown
+        expr: up{job="workflow-worker"} == 0
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: The workflow worker does not answer
+          description: >-
+            Prometheus has not reached workflow-worker:9464 for 3 minutes: no workflow runs (such
+            as gathering incident evidence) move. Look at `forgeflow-compose ps workflow-worker`
+            and `forgeflow-logs workflow-worker`.
+
+      - alert: WorkflowQueueLagHigh
+        expr: max by (queue) (wf_queue_lag_seconds) > 120
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Workflow queue {{ $labels.queue }} lags {{ $value | humanizeDuration }}'
+          description: >-
+            The oldest due run of queue {{ $labels.queue }} has waited over 2 minutes for a worker,
+            for 5 minutes: the worker is stuck or too busy (WORKFLOW_CONCURRENCY).
+
+      - alert: WorkflowLeasesLost
+        expr: sum(increase(wf_lease_lost_total[15m])) > 5
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Workflow runs changed hands {{ $value | humanize }} times in 15 minutes'
+          description: >-
+            Runs were taken over after their worker's lease ran out: the worker restarts often
+            (out of memory?) or stalls. Look at `forgeflow-logs workflow-worker`.
+
+      - alert: WorkflowRunsFailing
+        expr: sum by (workflow) (increase(wf_runs_finished_total{status="failed"}[30m])) > 3
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $value | humanize }} runs of {{ $labels.workflow }} failed in 30 minutes'
+          description: >-
+            Failed runs and their errors are on the organization's Workflow page; each one was
+            also reported by email.
+
+      - alert: WorkflowNonDeterminism
+        expr: sum by (workflow) (increase(wf_nondeterminism_total[1h])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Runs of {{ $labels.workflow }} failed on non-determinism'
+          description: >-
+            A deploy changed the steps of a workflow that had runs in flight without a new
+            version (guides/workflows.md). Those runs failed; retry them once the code is
+            fixed.

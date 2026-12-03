@@ -109,6 +109,13 @@ export const apiEnvSchema = baseEnvSchema
       .pipe(z.array(z.email('must be comma-separated email addresses')).max(10))
       .default([]),
 
+    /** The workflow worker (workflow-worker.ts): runs executed at once, per process. */
+    WORKFLOW_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(4),
+    /** Finished workflow runs are deleted after this many days. */
+    WORKFLOW_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
+    /** Where the workflow worker serves its Prometheus metrics (/metrics); 0 turns them off. */
+    WORKFLOW_METRICS_PORT: z.coerce.number().int().min(0).max(65_535).default(9464),
+
     /**
      * GitHub OAuth app for "Sign in with GitHub". Leave both unset to turn it off. The app's
      * callback URL must be `<APP_ORIGIN>/api/v1/auth/github/callback`.

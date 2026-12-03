@@ -45,6 +45,9 @@ export const AUDIT_ACTIONS = [
   'query_template.updated',
   'query_template.deleted',
   'investigation.requested',
+  'workflow.cancel_requested',
+  'workflow.retried',
+  'workflow.signal_sent',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

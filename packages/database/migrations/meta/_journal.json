@@ -190,6 +190,20 @@
       "when": 1796180315280,
       "tag": "0026_telemetry_row_level_security",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796227499926,
+      "tag": "0027_workflow_engine",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796227501317,
+      "tag": "0028_workflow_engine_functions",
+      "breakpoints": true
     }
   ]
 }

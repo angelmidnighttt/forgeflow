@@ -1,0 +1,26 @@
+# Prometheus for ForgeFlow itself (not the projects' own Prometheus): scrapes the workflow worker's
+# metrics and evaluates the alert rules in rules/, which Alertmanager emails to OPS_ALERT_EMAILS.
+# Mounted as a directory (compose.yml), so a deploy's checkout is seen; deploy.sh reloads it.
+global:
+  scrape_interval: 30s
+  scrape_timeout: 10s
+  evaluation_interval: 30s
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+scrape_configs:
+  # Runs by state, queue lag, step durations and retries, lost leases, non-determinism
+  # (apps/api/src/modules/workflows/workflow-worker.service.ts).
+  - job_name: workflow-worker
+    static_configs:
+      - targets: ['workflow-worker:9464']
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']

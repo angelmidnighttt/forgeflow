@@ -27,6 +27,8 @@ function whereOf(context: ErrorContext): string {
       return 'worker loop failed';
     case 'process':
       return `${context.process} process crashed`;
+    case 'workflow':
+      return `workflow ${context.workflow ?? '?'} failed`;
   }
 }
 
@@ -46,6 +48,7 @@ export function opsErrorTemplate(input: OpsErrorInput): EmailContent {
     context.requestId ? `request ${context.requestId}` : null,
     context.traceId ? `trace ${context.traceId}` : null,
     context.eventId ? `job ${context.eventId} (attempt ${context.attempts ?? '?'})` : null,
+    context.runId ? `workflow run ${context.runId}` : null,
     context.organizationId ? `organization ${context.organizationId}` : null,
     context.userId ? `user ${context.userId}` : null,
   ].filter((id): id is string => id !== null);

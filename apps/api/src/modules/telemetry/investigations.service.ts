@@ -11,6 +11,7 @@ import {
   investigations,
   projects,
   users,
+  wfRuns,
   type DatabaseHandle,
   type DbExecutor,
   type EvidenceRow,
@@ -18,10 +19,10 @@ import {
   type InvestigationRow,
   type InvestigationTrigger,
 } from '@forgeflow/database';
+import { startWorkflow } from '@forgeflow/workflow-engine';
 import { and, asc, desc, eq, gte, inArray, lte } from 'drizzle-orm';
 import { CLOCK, DATABASE } from '../../common/constants/injection-tokens.js';
 import {
-  INVESTIGATION_COLLECT_TOPIC,
   WINDOW_AFTER_MINUTES,
   WINDOW_BEFORE_MINUTES,
 } from '../../common/constants/telemetry.constants.js';
@@ -29,16 +30,17 @@ import type { AuditActor } from '../../common/types/audit.types.js';
 import type { Clock } from '../../common/types/clock.types.js';
 import type { ClaimedOutboxEvent } from '../../common/types/outbox.types.js';
 import type {
-  DatasourceConnection,
+  InvestigationPlan,
   NewEvidence,
+  PlannedTemplate,
   QueryWindow,
   TemplateContext,
 } from '../../common/types/telemetry.types.js';
 import { announceIncident } from '../../common/utils/incident-stream.util.js';
 import { PermanentOutboxError } from '../../common/utils/outbox.util.js';
 import { fillTemplate } from '../../common/utils/query-template.util.js';
+import { investigationWorkflow } from '../../common/workflows/investigation.workflow.js';
 import { AuditService } from '../audit/audit.service.js';
-import { OutboxService } from '../outbox/outbox.service.js';
 import { DatasourceClientService } from './datasource-client.service.js';
 import { DatasourcesService } from './datasources.service.js';
 import { rowsOf } from './query-templates.service.js';
@@ -46,13 +48,28 @@ import { rowsOf } from './query-templates.service.js';
 /** Deployments this long before the incident started count as evidence too. */
 const DEPLOYMENTS_BEFORE_MINUTES = 60;
 const MAX_DEPLOYMENTS = 10;
-/** Claims of an investigation's event before an unexpected failure ends it as failed. */
-const ATTEMPTS_BEFORE_FAILING = 3;
+
+/** A query that failed for a reason another attempt may not meet (the workflow retries it). */
+export class RetryableQueryError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RetryableQueryError';
+  }
+}
 
 export type RequestInvestigationOutcome =
   | { status: 'requested'; investigation: Investigation }
   | { status: 'incident_not_found' }
   | { status: 'in_progress' };
+
+/** The workflow run of an investigation. */
+export function investigationRunId(investigationId: string): string {
+  return `investigation:${investigationId}`;
+}
+
+function windowOf(plan: InvestigationPlan): QueryWindow {
+  return { start: new Date(plan.window.start), end: new Date(plan.window.end) };
+}
 
 /** The window around an incident: from before it started until now, at most a while after. */
 export function investigationWindow(startedAt: Date, now: Date): QueryWindow {
@@ -64,10 +81,11 @@ export function investigationWindow(startedAt: Date, now: Date): QueryWindow {
 }
 
 /**
- * Investigations: when an incident opens (and again on request), the worker runs the project's
- * query templates against the organization's datasources over a window around the incident, and
- * stores bounded results as evidence, with the deployments of that time. Gathering never touches
- * the incident itself: a datasource that is down only gives evidence with status "error".
+ * Investigations: when an incident opens (and again on request), the incident-investigation
+ * workflow (InvestigationWorkflowService) runs the project's query templates against the
+ * organization's datasources over a window around the incident, and stores bounded results as
+ * evidence, with the deployments of that time. This service holds what its steps do. Gathering
+ * never touches the incident itself: a datasource that is down only gives evidence "error".
  */
 @Injectable()
 export class InvestigationsService {
@@ -75,7 +93,6 @@ export class InvestigationsService {
 
   constructor(
     @Inject(DATABASE) private readonly database: DatabaseHandle,
-    @Inject(OutboxService) private readonly outbox: OutboxService,
     @Inject(DatasourcesService) private readonly datasources: DatasourcesService,
     @Inject(DatasourceClientService) private readonly client: DatasourceClientService,
     @Inject(AuditService) private readonly audit: AuditService,
@@ -83,8 +100,10 @@ export class InvestigationsService {
   ) {}
 
   /**
-   * Queues an investigation of `incident` within `tx` (the transaction that opened it, or the
-   * request's). `delaySeconds` gives the backends time to receive the telemetry of the moment.
+   * Starts an investigation of `incident` within `tx` (the transaction that opened it, or the
+   * request's; its tenant context is the incident's organization): the row, and the workflow run
+   * that gathers it, exist exactly when that transaction commits. `delaySeconds` gives the
+   * backends time to receive the telemetry of the moment.
    */
   async schedule(
     tx: DbExecutor,
@@ -108,12 +127,12 @@ export class InvestigationsService {
       })
       .returning();
     if (!row) throw new Error('Investigation insert returned no row');
-    await this.outbox.enqueue(tx, {
-      organizationId: incident.organizationId,
-      topic: INVESTIGATION_COLLECT_TOPIC,
-      payload: { investigationId: row.id },
-      availableAt: delaySeconds > 0 ? new Date(now.getTime() + delaySeconds * 1000) : undefined,
-    });
+    await startWorkflow(
+      tx,
+      investigationWorkflow,
+      { investigationId: row.id },
+      { id: investigationRunId(row.id), delay: delaySeconds * 1000 },
+    );
     return row;
   }
 
@@ -143,7 +162,21 @@ export class InvestigationsService {
             ),
           )
           .limit(1);
-        if (busy) return { status: 'in_progress' };
+        if (busy) {
+          // Its workflow may have stopped without telling it (failed outside a step, cancelled
+          // by hand, deleted): then it is over, not in progress.
+          const [run] = await tx
+            .select({ status: wfRuns.status })
+            .from(wfRuns)
+            .where(eq(wfRuns.id, investigationRunId(busy.id)));
+          if (run && !['completed', 'failed', 'cancelled'].includes(run.status)) {
+            return { status: 'in_progress' };
+          }
+          await tx
+            .update(investigations)
+            .set({ status: 'failed', error: 'The gathering stopped.', finishedAt: this.clock() })
+            .where(eq(investigations.id, busy.id));
+        }
 
         const row = await this.schedule(tx, incident, 'manual', actor.userId);
         await this.audit.record(tx, {
@@ -188,12 +221,11 @@ export class InvestigationsService {
     });
   }
 
-  // --------------------------------------------------------------------------------- the worker
+  // ------------------------------------------------------------------- the workflow's steps
 
   /**
-   * The worker's handler of `investigation.collect`. The queries run outside any transaction
-   * (they may take seconds); the evidence and the final status are written together, so a crash
-   * in between leaves the investigation to be run again from the start.
+   * The outbox handler of `investigation.collect`, kept for events queued by the version before
+   * the workflow engine: it starts the workflow of that investigation instead.
    */
   async handle(event: ClaimedOutboxEvent): Promise<void> {
     const investigationId = event.payload.investigationId;
@@ -201,120 +233,21 @@ export class InvestigationsService {
     if (typeof investigationId !== 'string' || !organizationId) {
       throw new PermanentOutboxError('Malformed investigation.collect payload');
     }
-    try {
-      await this.collect(organizationId, investigationId);
-    } catch (error) {
-      if (event.attempts < ATTEMPTS_BEFORE_FAILING) throw error;
-      await this.finishFailed(organizationId, investigationId);
-      const permanent = new PermanentOutboxError(
-        `Investigation ${investigationId} failed after ${event.attempts} attempts`,
-      );
-      permanent.cause = error;
-      throw permanent;
-    }
-  }
-
-  private async collect(organizationId: string, investigationId: string): Promise<void> {
-    const started = await this.start(organizationId, investigationId);
-    if (!started) return;
-    const { investigation, incident, context, window } = started;
-
-    const evidence: NewEvidence[] = [
-      await this.deploymentEvidence(organizationId, incident, window),
-    ];
-    const templates = await this.database.withTenant({ organizationId }, (tx) =>
-      rowsOf(tx, organizationId, incident.projectId),
+    await this.database.withTenant({ organizationId }, (tx) =>
+      startWorkflow(
+        tx,
+        investigationWorkflow,
+        { investigationId },
+        { id: investigationRunId(investigationId) },
+      ),
     );
-    const connections = new Map<string, Promise<DatasourceConnection | undefined>>();
-    const connectionOf = (id: string) => {
-      let connection = connections.get(id);
-      if (!connection) {
-        connection = this.datasources.connection(organizationId, id);
-        connections.set(id, connection);
-      }
-      return connection;
-    };
-    const results = await Promise.all(
-      templates.map(async (template): Promise<NewEvidence> => {
-        const base = {
-          kind: template.kind,
-          title: template.name,
-          templateId: template.id,
-          integrationId: template.integrationId,
-        };
-        const filled = fillTemplate(template.query, context);
-        if (!filled.ok) {
-          return {
-            ...base,
-            query: template.query,
-            status: 'error',
-            data: null,
-            note: `Not run: this incident has no value for ${filled.missing.map((m) => `{{${m}}}`).join(', ')}.`,
-          };
-        }
-        const datasource = await connectionOf(template.integrationId);
-        if (!datasource || datasource.status !== 'active') {
-          return {
-            ...base,
-            query: filled.query,
-            status: 'error',
-            data: null,
-            note: datasource ? 'Not run: the datasource is disabled.' : 'The datasource is gone.',
-          };
-        }
-        const result = await this.client.run(
-          datasource,
-          template.kind as TemplateKind,
-          filled.query,
-          window,
-        );
-        return { ...base, query: filled.query, ...result };
-      }),
-    );
-    evidence.push(...results);
-
-    await this.database.withTenant({ organizationId }, async (tx) => {
-      const [current] = await tx
-        .select({ status: investigations.status })
-        .from(investigations)
-        .where(eq(investigations.id, investigation.id))
-        .for('update');
-      if (current?.status !== 'running') return;
-      await tx.insert(aiEvidence).values(
-        evidence.map((item, position) => ({
-          organizationId,
-          investigationId: investigation.id,
-          kind: item.kind,
-          status: item.status,
-          title: item.title,
-          query: item.query,
-          templateId: item.templateId,
-          integrationId: item.integrationId,
-          data: item.data ?? {},
-          note: item.note,
-          position,
-        })),
-      );
-      await tx
-        .update(investigations)
-        .set({ status: 'done', finishedAt: this.clock() })
-        .where(eq(investigations.id, investigation.id));
-      await announceIncident(tx, organizationId, incident.id, 'updated');
-    });
-    const failed = evidence.filter((item) => item.status === 'error').length;
-    if (failed > 0) {
-      this.logger.warn(
-        { investigationId: investigation.id, failed, total: evidence.length },
-        'Some queries of an investigation failed',
-      );
-    }
   }
 
   /**
-   * Marks the investigation running (window end moved to now, within the limit) and reads what
-   * the queries need. Undefined when it is already finished (a second delivery of the event).
+   * Step "begin": marks the investigation running (window end moved to now, within the limit)
+   * and reads what the queries need, as JSON. Null when it is already finished.
    */
-  private async start(organizationId: string, investigationId: string) {
+  async begin(organizationId: string, investigationId: string): Promise<InvestigationPlan | null> {
     return this.database.withTenant({ organizationId }, async (tx) => {
       const [row] = await tx
         .select()
@@ -326,51 +259,38 @@ export class InvestigationsService {
           ),
         )
         .for('update');
-      if (!row || row.status === 'done' || row.status === 'failed') return undefined;
+      if (!row || row.status === 'done' || row.status === 'failed') return null;
       const [incident] = await tx.select().from(incidents).where(eq(incidents.id, row.incidentId));
-      if (!incident) return undefined;
+      if (!incident) return null;
       const window = investigationWindow(incident.startedAt, this.clock());
-      const [investigation] = await tx
+      await tx
         .update(investigations)
         .set({ status: 'running', startedAt: this.clock(), windowEnd: window.end })
-        .where(eq(investigations.id, row.id))
-        .returning();
+        .where(eq(investigations.id, row.id));
+      const templates = await rowsOf(tx, organizationId, incident.projectId);
       return {
-        investigation: investigation!,
-        incident,
-        window: { start: row.windowStart, end: window.end },
+        incidentId: incident.id,
+        projectId: incident.projectId,
+        environmentId: incident.environmentId,
+        startedAt: incident.startedAt.toISOString(),
+        window: { start: row.windowStart.toISOString(), end: window.end.toISOString() },
         context: await templateContext(tx, incident),
+        templates: templates.map((t) => ({
+          id: t.id,
+          kind: t.kind as TemplateKind,
+          name: t.name,
+          query: t.query,
+          integrationId: t.integrationId,
+        })),
       };
     });
   }
 
-  private async finishFailed(organizationId: string, investigationId: string): Promise<void> {
-    await this.database.withTenant({ organizationId }, async (tx) => {
-      const [row] = await tx
-        .update(investigations)
-        .set({
-          status: 'failed',
-          error: 'Gathering the evidence failed unexpectedly. Try again later.',
-          finishedAt: this.clock(),
-        })
-        .where(
-          and(
-            eq(investigations.id, investigationId),
-            inArray(investigations.status, ['pending', 'running']),
-          ),
-        )
-        .returning({ incidentId: investigations.incidentId });
-      if (row) await announceIncident(tx, organizationId, row.incidentId, 'updated');
-    });
-  }
-
-  /** The project's deployments (of the incident's environment) from before it until the end. */
-  private async deploymentEvidence(
-    organizationId: string,
-    incident: IncidentRow,
-    window: QueryWindow,
-  ): Promise<NewEvidence> {
-    const since = new Date(incident.startedAt.getTime() - DEPLOYMENTS_BEFORE_MINUTES * 60_000);
+  /** Step "deployments": the project's deployments (of the incident's environment) around it. */
+  async deploymentEvidence(organizationId: string, plan: InvestigationPlan): Promise<NewEvidence> {
+    const startedAt = new Date(plan.startedAt);
+    const window = windowOf(plan);
+    const since = new Date(startedAt.getTime() - DEPLOYMENTS_BEFORE_MINUTES * 60_000);
     const from = since < window.start ? since : window.start;
     const rows = await this.database.withTenant({ organizationId }, (tx) =>
       tx
@@ -379,11 +299,9 @@ export class InvestigationsService {
         .where(
           and(
             eq(deployments.organizationId, organizationId),
-            eq(deployments.projectId, incident.projectId),
+            eq(deployments.projectId, plan.projectId),
             eq(deployments.kind, 'deployment'),
-            incident.environmentId
-              ? eq(deployments.environmentId, incident.environmentId)
-              : undefined,
+            plan.environmentId ? eq(deployments.environmentId, plan.environmentId) : undefined,
             gte(deployments.createdAt, from),
             lte(deployments.createdAt, window.end),
           ),
@@ -423,6 +341,116 @@ export class InvestigationsService {
       data,
       note: rows.length >= MAX_DEPLOYMENTS ? `The latest ${MAX_DEPLOYMENTS} deployments.` : null,
     };
+  }
+
+  /**
+   * Step "query:<template id>": one template's query. A failure another attempt may not meet (no
+   * answer, a timeout, a 5xx) throws RetryableQueryError while attempts remain; anything else,
+   * and the last attempt, is evidence with status "error".
+   */
+  async runTemplate(
+    organizationId: string,
+    plan: InvestigationPlan,
+    template: PlannedTemplate,
+    attempt: { number: number; max: number },
+  ): Promise<NewEvidence> {
+    const base = {
+      kind: template.kind,
+      title: template.name,
+      templateId: template.id,
+      integrationId: template.integrationId,
+    };
+    const filled = fillTemplate(template.query, plan.context);
+    if (!filled.ok) {
+      return {
+        ...base,
+        query: template.query,
+        status: 'error',
+        data: null,
+        note: `Not run: this incident has no value for ${filled.missing.map((m) => `{{${m}}}`).join(', ')}.`,
+      };
+    }
+    const datasource = await this.datasources.connection(organizationId, template.integrationId);
+    if (!datasource || datasource.status !== 'active') {
+      return {
+        ...base,
+        query: filled.query,
+        status: 'error',
+        data: null,
+        note: datasource ? 'Not run: the datasource is disabled.' : 'The datasource is gone.',
+      };
+    }
+    const { retryable, ...result } = await this.client.run(
+      datasource,
+      template.kind,
+      filled.query,
+      windowOf(plan),
+    );
+    if (retryable && attempt.number < attempt.max) {
+      throw new RetryableQueryError(result.note ?? 'The query failed');
+    }
+    return { ...base, query: filled.query, ...result };
+  }
+
+  /** Step "store": the evidence, in order, and the investigation done. */
+  async store(
+    organizationId: string,
+    investigationId: string,
+    incidentId: string,
+    evidence: NewEvidence[],
+  ): Promise<void> {
+    await this.database.withTenant({ organizationId }, async (tx) => {
+      const [current] = await tx
+        .select({ status: investigations.status })
+        .from(investigations)
+        .where(eq(investigations.id, investigationId))
+        .for('update');
+      if (current?.status !== 'running') return;
+      await tx.insert(aiEvidence).values(
+        evidence.map((item, position) => ({
+          organizationId,
+          investigationId,
+          kind: item.kind,
+          status: item.status,
+          title: item.title,
+          query: item.query,
+          templateId: item.templateId,
+          integrationId: item.integrationId,
+          data: item.data ?? {},
+          note: item.note,
+          position,
+        })),
+      );
+      await tx
+        .update(investigations)
+        .set({ status: 'done', finishedAt: this.clock() })
+        .where(eq(investigations.id, investigationId));
+      await announceIncident(tx, organizationId, incidentId, 'updated');
+    });
+    const failed = evidence.filter((item) => item.status === 'error').length;
+    if (failed > 0) {
+      this.logger.warn(
+        { investigationId, failed, total: evidence.length },
+        'Some queries of an investigation failed',
+      );
+    }
+  }
+
+  /** Step "fail": the investigation failed (or was cancelled) as a whole. */
+  async fail(organizationId: string, investigationId: string, message: string): Promise<void> {
+    await this.database.withTenant({ organizationId }, async (tx) => {
+      const [row] = await tx
+        .update(investigations)
+        .set({ status: 'failed', error: message, finishedAt: this.clock() })
+        .where(
+          and(
+            eq(investigations.id, investigationId),
+            inArray(investigations.status, ['pending', 'running']),
+          ),
+        )
+        .returning({ incidentId: investigations.incidentId });
+      if (row) await announceIncident(tx, organizationId, row.incidentId, 'updated');
+    });
   }
 
   private async views(tx: DbExecutor, rows: InvestigationRow[]): Promise<Investigation[]> {

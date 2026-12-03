@@ -22,6 +22,9 @@ const env: ApiEnv = {
   SMTP_URL: 'smtp://127.0.0.1:1',
   MAIL_FROM: 'ForgeFlow <no-reply@forgeflow.test>',
   OPS_ALERT_EMAILS: [],
+  WORKFLOW_CONCURRENCY: 4,
+  WORKFLOW_RETENTION_DAYS: 30,
+  WORKFLOW_METRICS_PORT: 0,
   GITHUB_URL: 'https://github.com',
   GITHUB_API_URL: 'https://api.github.com',
 };

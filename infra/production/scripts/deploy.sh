@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploys one version of ForgeFlow on this server: pulls its images, lets the api's database role
 # log in, applies migrations, then replaces the running containers (every service of compose.yml
-# outside the "jobs" profile: api, worker, web, Caddy…). It stops at the first failure, so a
+# outside the "jobs" profile: api, the workers, web, Caddy, Prometheus…). It stops at the first failure, so a
 # failed migration leaves the previous version serving.
 #
 # Usage: deploy.sh <commit-sha>
@@ -23,7 +23,7 @@ step "Pulling the images of $FORGEFLOW_VERSION"
 # A commit's images never change: pulled only when missing, so deploying again (after editing
 # .env) needs no registry login. PostgreSQL and Caddy follow their tags, for their fixes.
 compose pull --quiet --policy missing api web
-compose pull --quiet postgres caddy
+compose pull --quiet postgres caddy prometheus alertmanager
 
 step 'Starting PostgreSQL'
 compose up --detach --wait postgres
@@ -34,9 +34,20 @@ compose run --rm app-role
 step 'Applying migrations'
 compose run --rm migrate
 
+step 'Checking the configuration of Prometheus and Alertmanager'
+compose run --rm --no-deps --entrypoint promtool prometheus \
+  check config /etc/prometheus/prometheus.yml > /dev/null
+compose run --rm alertmanager-config
+compose run --rm --no-deps --entrypoint amtool alertmanager \
+  check-config /config/alertmanager.yml > /dev/null
+
 step "Switching to $FORGEFLOW_VERSION"
 compose up --detach --wait --wait-timeout 180 --remove-orphans
 printf '%s\n' "$FORGEFLOW_VERSION" > "$root/deployed-version"
+
+# Prometheus and Alertmanager keep running across deploys: SIGHUP makes them read the
+# configuration (rules, alertmanager.yml) this version brought.
+compose kill --signal SIGHUP prometheus alertmanager > /dev/null
 
 # Caddy keeps the config it started with: a changed Caddyfile (or site file) needs a reload. A
 # site file that does not load only gets a warning; ForgeFlow itself is already switched.

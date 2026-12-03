@@ -43,6 +43,9 @@ export function envFor(overrides: Partial<ApiEnv> = {}): ApiEnv {
     MAIL_FROM: 'ForgeFlow <no-reply@forgeflow.test>',
     // No error emails unless a test asks for them.
     OPS_ALERT_EMAILS: [],
+    WORKFLOW_CONCURRENCY: 4,
+    WORKFLOW_RETENTION_DAYS: 30,
+    WORKFLOW_METRICS_PORT: 0,
     // Trust X-Forwarded-For from supertest, so client() can give each request its own address.
     TRUST_PROXY: 'loopback',
     // GitHub sign-in stays off unless a test sets the client id and secret (and a fake GitHub).

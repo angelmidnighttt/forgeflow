@@ -33,6 +33,8 @@ export interface EvidenceResult {
   data: Record<string, unknown> | null;
   /** What was cut at a limit, or why it failed. */
   note: string | null;
+  /** An error another attempt may not meet (no answer, a timeout, a 5xx). Never stored. */
+  retryable?: boolean;
 }
 
 /** One piece of evidence to store, in order. */
@@ -56,7 +58,23 @@ export interface TemplateContext {
 /** A template with its placeholders filled in, or the placeholders that had no value. */
 export type FilledTemplate = { ok: true; query: string } | { ok: false; missing: string[] };
 
-/** The payload of an `investigation.collect` outbox event. */
-export interface InvestigationCollectPayload {
-  investigationId: string;
+/** A template as an investigation runs it (JSON: it is a workflow step's output). */
+export interface PlannedTemplate {
+  id: string;
+  kind: 'metric' | 'log' | 'trace';
+  name: string;
+  query: string;
+  integrationId: string;
+}
+
+/** What the investigation workflow's steps need, from its "begin" step (JSON). */
+export interface InvestigationPlan {
+  incidentId: string;
+  projectId: string;
+  environmentId: string | null;
+  /** ISO times. */
+  startedAt: string;
+  window: { start: string; end: string };
+  context: TemplateContext;
+  templates: PlannedTemplate[];
 }

@@ -4,6 +4,26 @@ Mọi thay đổi đáng chú ý của ForgeFlow được ghi ở đây. Định
 
 ## [Unreleased]
 
+Workflow engine bền của riêng ForgeFlow, trên PostgreSQL: việc nền nhiều bước sống qua worker chết và các lần deploy, không chạy lại bước đã xong. Việc thu thập bằng chứng cho incident giờ chạy trên engine này, và owner / admin xem, điều khiển được từng run.
+
+### Thêm
+
+- **Workflow engine** (`packages/workflow-engine`, Phase 5): workflow là hàm TypeScript gọi `ctx.step` (kết quả mỗi bước lưu ngay; chạy lại thì trả kết quả đã lưu), `ctx.sleep` bền, `ctx.waitForSignal` có thời hạn, `ctx.now` / `ctx.uuid`; retry có backoff, timeout từng bước, deadline cả run; bắt đầu / gửi tín hiệu / huỷ / chạy lại trong transaction của nơi gọi (cùng commit với dữ liệu domain); concurrency key; phiên bản workflow và phát hiện code đổi thứ tự bước (non-determinism); dọn run đã kết thúc sau 30 ngày. Worker nhận run bằng lease có fencing token: worker chết thì worker khác lấy lại và chạy tiếp, worker "zombie" không ghi được gì. Đã kiểm bằng crash harness (1.000 run, worker bị kill ngẫu nhiên: mọi run xong, mỗi bước ghi hoàn tất đúng một lần), chạy trong CI.
+- **Thu thập bằng chứng chạy trên engine** (`incident-investigation`): mỗi lần deploy và mỗi truy vấn là một bước (các truy vấn chạy song song, nguồn tạm lỗi / timeout / 5xx được thử lại tối đa 3 lần), thay cho việc nền `investigation.collect` của outbox (việc cũ còn trong hàng đợi khi nâng cấp được chuyển sang engine).
+- **Trang Workflow** (owner, admin): danh sách run lọc theo trạng thái; trang run có các bước (lần thử, thời gian, lỗi, kết quả đã che bí mật), tín hiệu, đầu vào / kết quả, diễn biến; nút huỷ, chạy lại run lỗi, gửi tín hiệu, đều ghi nhật ký. Thẻ Bằng chứng của incident có link tới run của nó.
+- Service **`workflow-worker`** (cùng image api) với metric Prometheus; **Prometheus và Alertmanager của ForgeFlow** trên server (chỉ mở ở loopback) gửi email tới `OPS_ALERT_EMAILS` khi worker không trả lời, hàng đợi chờ lâu, nhiều run đổi worker, run lỗi tăng hay có non-determinism. Mỗi run lỗi cũng được gửi email báo lỗi như các việc nền khác. Log của run có `run_id`, `step_key`; trace có span cho run và từng bước, nối vào trace đã bắt đầu nó.
+- `guides/workflows.md`; benchmark `npm run bench -w @forgeflow/workflow-engine`. Smoke test của CI khởi động cả `workflow-worker` từ image trước khi đẩy lên registry.
+
+### Thay đổi
+
+- Thanh điều hướng của một organization nằm ở hàng riêng dưới tên org và tài khoản, ở mọi độ rộng màn hình. Trước đây trên desktop mười mục không vừa một hàng: chữ bị gãy dòng và nút Đăng xuất tràn ra ngoài.
+
+### Cần làm khi nâng cấp server
+
+- Không cần đổi `.env` (tuỳ chọn: `WORKFLOW_CONCURRENCY`, `WORKFLOW_RETENTION_DAYS`). Email cảnh báo đi tới `OPS_ALERT_EMAILS` qua `SMTP_URL` sẵn có.
+- Ba service mới chạy cùng lần deploy: `workflow-worker`, `prometheus` (tối đa 384 MB RAM, dữ liệu 15 ngày / 1 GB), `alertmanager` (tối đa 128 MB). `deploy.sh` mới tạo cấu hình Alertmanager và kiểm tra cấu hình Prometheus trước khi chuyển phiên bản.
+- Migration 0027, 0028 (schema `wf`, hàm SQL của engine) tự chạy khi deploy.
+
 ## [v0.4] — 2026-12-02
 
 Bằng chứng cho incident: khi incident mở, ForgeFlow tự lấy metric, log, trace quanh lúc nó bắt đầu từ Prometheus, Loki, Tempo của người dùng, cùng các lần deploy, và hiện trên một trang. Gọi tới nguồn dữ liệu được chặn SSRF. ForgeFlow tự vận hành tốt hơn: email báo lỗi, uptime từ bên ngoài, log giữ qua deploy, trace của chính nó trong Jaeger.

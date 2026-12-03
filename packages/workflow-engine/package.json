@@ -1,0 +1,27 @@
+{
+  "name": "@forgeflow/workflow-engine",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "ForgeFlow's durable workflow engine on PostgreSQL (step checkpoints, timers, signals)",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "bench": "node bench/throughput.mjs"
+  },
+  "dependencies": {
+    "@forgeflow/database": "*",
+    "@opentelemetry/api": "^1.10.0",
+    "drizzle-orm": "^0.45.4",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.15.6"
+  }
+}

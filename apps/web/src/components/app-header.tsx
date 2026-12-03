@@ -30,6 +30,9 @@ export function AppHeader() {
           { href: `/orgs/${organization.id}/alerting`, label: 'Cảnh báo' },
           { href: `/orgs/${organization.id}/members`, label: 'Thành viên' },
           { href: `/orgs/${organization.id}/integrations`, label: 'Tích hợp' },
+          ...(can(organization.role, 'workflows.read')
+            ? [{ href: `/orgs/${organization.id}/workflows`, label: 'Workflow' }]
+            : []),
           ...(can(organization.role, 'audit.read')
             ? [{ href: `/orgs/${organization.id}/audit`, label: 'Nhật ký' }]
             : []),
@@ -50,22 +53,10 @@ export function AppHeader() {
         <Logo />
         <span className="text-muted-foreground">/</span>
         <OrgSwitcher />
-        <nav className="ml-4 hidden items-center gap-1 text-sm md:flex">
-          {nav.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={cn(
-                'rounded-md px-3 py-1.5 text-muted-foreground hover:bg-muted hover:text-foreground',
-                isCurrent(item.href) && 'bg-muted font-medium text-foreground',
-              )}
-            >
-              {item.label}
-            </Link>
-          ))}
-        </nav>
-        <div className="ml-auto flex items-center gap-3">
-          <span className="hidden text-sm text-muted-foreground lg:inline">{user.email}</span>
+        <div className="ml-auto flex min-w-0 items-center gap-3">
+          <span className="hidden max-w-64 truncate text-sm text-muted-foreground md:inline">
+            {user.email}
+          </span>
           <Button
             variant="ghost"
             size="sm"
@@ -80,15 +71,17 @@ export function AppHeader() {
           </Button>
         </div>
       </div>
-      {/* Small screens: the sections go on a second row. */}
-      <nav className="mx-auto flex w-full max-w-5xl gap-1 overflow-x-auto px-4 pb-2 text-sm md:hidden">
+      {/* The sections get a row of their own: ten of them do not fit beside the organization and
+          the account, and later phases add more. Scrolls sideways when narrower than they are. */}
+      <nav className="mx-auto flex w-full max-w-5xl gap-1 overflow-x-auto px-3 pb-2 text-sm">
         {nav.map((item) => (
           <Link
             key={item.href}
             href={item.href}
+            aria-current={isCurrent(item.href) ? 'page' : undefined}
             className={cn(
-              'shrink-0 rounded-md px-3 py-1.5 text-muted-foreground hover:bg-muted',
-              pathname === item.href && 'bg-muted font-medium text-foreground',
+              'shrink-0 rounded-md px-3 py-1.5 whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground',
+              isCurrent(item.href) && 'bg-muted font-medium text-foreground',
             )}
           >
             {item.label}

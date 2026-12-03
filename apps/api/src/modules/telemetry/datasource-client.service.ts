@@ -37,6 +37,16 @@ const tempoTags = z.object({ tagNames: z.array(z.string()).default([]) }).loose(
 const seconds = (date: Date) => (date.getTime() / 1000).toFixed(3);
 const nanos = (date: Date) => (BigInt(date.getTime()) * 1_000_000n).toString();
 
+/** Whether another attempt may get an answer: no answer at all, a timeout, a server error. */
+function isRetryable(error: unknown): boolean {
+  if (!(error instanceof TelemetryRequestError)) return false;
+  return (
+    error.reason === 'unreachable' ||
+    error.reason === 'timeout' ||
+    (error.reason === 'http_status' && (error.status ?? 0) >= 500)
+  );
+}
+
 /** What went wrong with a query, in words to store and show (no credential in them). */
 function failureNote(error: unknown): string {
   if (error instanceof TelemetryRequestError || error instanceof UnexpectedAnswerError) {
@@ -129,7 +139,12 @@ export class DatasourceClientService {
           return await this.traces(datasource, query, window);
       }
     } catch (error) {
-      return { status: 'error', data: null, note: failureNote(error) };
+      return {
+        status: 'error',
+        data: null,
+        note: failureNote(error),
+        retryable: isRetryable(error),
+      };
     }
   }
 

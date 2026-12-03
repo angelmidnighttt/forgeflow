@@ -19,21 +19,20 @@ import {
   investigations,
   type DatabaseHandle,
 } from '@forgeflow/database';
+import { WorkflowWorker } from '@forgeflow/workflow-engine';
 import { eq } from 'drizzle-orm';
 import type request from 'supertest';
 import { createApp } from '../../../src/app.factory.js';
-import type { OutboxHandler } from '../../../src/common/types/outbox.types.js';
+import { DATABASE } from '../../../src/common/constants/injection-tokens.js';
 import { isPublicAddress } from '../../../src/common/utils/address-policy.util.js';
-import { OutboxProcessor } from '../../../src/modules/outbox/outbox-worker.service.js';
-import { OutboxService } from '../../../src/modules/outbox/outbox.service.js';
-import { InvestigationsService } from '../../../src/modules/telemetry/investigations.service.js';
+import { InvestigationWorkflowService } from '../../../src/modules/telemetry/investigation-workflow.service.js';
 import { bearer, client, envFor, ROTATED_KEYRING, type SignedIn } from '../../support/http.js';
 import { addMember, createOrganization, verifiedUser } from '../../support/organizations.js';
 import { testOwnerDatabaseUrl } from '../../support/test-database.js';
 
 let database: DatabaseHandle;
 let app: INestApplication;
-let worker: OutboxProcessor;
+let worker: WorkflowWorker;
 let backend: Server;
 let backendUrl: string;
 /** Queries the fake backends received, by path. */
@@ -147,16 +146,13 @@ beforeAll(async () => {
     addressPolicy: (address) => address === '127.0.0.1' || isPublicAddress(address),
   });
   await app.init();
-  const investigationsService = app.get(InvestigationsService);
-  const handlers = new Map<string, OutboxHandler>([
-    ['investigation.collect', (event) => investigationsService.handle(event)],
-  ]);
-  worker = new OutboxProcessor(
-    app.get(OutboxService),
-    handlers,
-    { batchSize: 10, leaseSeconds: 30, maxAttempts: 5, maxHoldSeconds: 600 },
-    { warn: () => undefined, error: () => undefined },
-  );
+  // Investigations run as workflows (the incident-investigation workflow, Phase 5).
+  worker = new WorkflowWorker({
+    pool: app.get<DatabaseHandle>(DATABASE).pool,
+    workflows: [app.get(InvestigationWorkflowService).workflow as never],
+    pollIntervalMs: 100,
+    retentionDays: null,
+  });
 });
 
 afterAll(async () => {
@@ -230,7 +226,7 @@ async function openIncident(s: Setup): Promise<Incident> {
 
 /** Runs the worker until the incident's latest investigation is finished. */
 async function finished(s: Setup, incidentId: string): Promise<Investigation> {
-  const deadline = Date.now() + 20_000;
+  const deadline = Date.now() + 45_000;
   for (;;) {
     await worker.runOnce();
     const res = await s.api('get', `/incidents/${incidentId}/investigations/latest`).expect(200);
@@ -515,7 +511,7 @@ describe('investigations', () => {
       .from(aiEvidence)
       .where(eq(aiEvidence.investigationId, second.id));
     expect(evidence).toBeDefined();
-  });
+  }, 90_000);
 
   it('stay in their organization', async () => {
     const s = await setup();

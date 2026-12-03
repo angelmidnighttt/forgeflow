@@ -23,7 +23,8 @@ export type AuditTargetType =
   | 'alert_rule'
   | 'notification_rule'
   | 'query_template'
-  | 'investigation';
+  | 'investigation'
+  | 'workflow_run';
 
 /** One entry to add to an organization's audit trail. */
 export interface AuditEntry {

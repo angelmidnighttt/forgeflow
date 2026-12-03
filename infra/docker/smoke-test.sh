@@ -5,7 +5,8 @@
 #
 #   infra/docker/smoke-test.sh api <image>   PostgreSQL, the app role, migrations; then the api
 #                                            (its own CMD, tracing on) until /api/v1/ready
-#                                            answers, and the worker until it beats
+#                                            answers, the worker until it beats, and the
+#                                            workflow worker until it beats and serves metrics
 #   infra/docker/smoke-test.sh web <image>   the web app until /login answers
 #
 # CI runs it on the images it built (.github/workflows/ci.yml); it runs the same on a laptop.
@@ -20,7 +21,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 step() { printf '==> %s\n' "$*"; }
 cleanup() {
-  docker rm --force "$run-postgres" "$run-api" "$run-worker" "$run-web" > /dev/null 2>&1 || true
+  docker rm --force "$run-postgres" "$run-api" "$run-worker" "$run-workflow-worker" "$run-web" \n    > /dev/null 2>&1 || true
   docker network rm "$network" > /dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -107,3 +108,17 @@ docker run --detach --name "$run-worker" --network "$network" "${env_args[@]}" \
 # shellcheck disable=SC2016
 wait_for 'worker heartbeat' "$run-worker" 90 \
   docker exec "$run-worker" sh -c 'test -n "$(find /tmp/forgeflow-worker.alive -mmin -1)"'
+
+step 'Starting the workflow worker'
+docker run --detach --name "$run-workflow-worker" --network "$network" "${env_args[@]}" \
+  -e OTEL_SERVICE_NAME=forgeflow-workflow-worker "$image" \
+  node --enable-source-maps --import ./apps/api/dist/instrumentation.js \
+  apps/api/dist/workflow-worker.js > /dev/null
+# shellcheck disable=SC2016
+wait_for 'workflow worker heartbeat' "$run-workflow-worker" 90 \
+  docker exec "$run-workflow-worker" \
+  sh -c 'test -n "$(find /tmp/forgeflow-workflow-worker.alive -mmin -1)"'
+# Its metrics read the engine's tables at each scrape: they answer only if the schema is there.
+wait_for 'workflow worker /metrics' "$run-workflow-worker" 30 \
+  docker exec "$run-workflow-worker" \
+  sh -c 'wget -q -O - http://127.0.0.1:9464/metrics | grep -q "^wf_queue_lag_seconds"'

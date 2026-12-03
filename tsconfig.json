@@ -4,6 +4,7 @@
     { "path": "packages/contracts" },
     { "path": "packages/config" },
     { "path": "packages/database" },
+    { "path": "packages/workflow-engine" },
     { "path": "apps/api" }
   ]
 }

@@ -26,6 +26,8 @@ const EXPECTED: Record<Permission, Record<OrganizationRole, boolean>> = {
   'incidents.read': { owner: true, admin: true, member: true, viewer: true },
   'incidents.manage': { owner: true, admin: true, member: true, viewer: false },
   'alerting.manage': { owner: true, admin: true, member: false, viewer: false },
+  'workflows.read': { owner: true, admin: true, member: false, viewer: false },
+  'workflows.manage': { owner: true, admin: true, member: false, viewer: false },
 };
 
 describe('can (role × permission)', () => {

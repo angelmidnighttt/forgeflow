@@ -12,7 +12,9 @@ import { InvestigationsService } from './investigations.service.js';
  * The code of the incident-investigation workflow (run by the workflow worker). Its steps:
  * begin (mark running, read the plan) → deployments → one query per template, in parallel,
  * each retried on a failure another attempt may not meet → store. Whatever stops it on the
- * way fails the investigation as a whole ("fail"), so it never stays running.
+ * way fails the investigation as a whole ("fail"), so it never stays pending or running —
+ * a cancel delivered before "begin" included (the investigation would otherwise stay pending
+ * and refuse every later "gather again").
  */
 @Injectable()
 export class InvestigationWorkflowService {
@@ -26,11 +28,11 @@ export class InvestigationWorkflowService {
   ) {
     this.workflow = implementWorkflow(investigationWorkflow, async (ctx, { investigationId }) => {
       const organizationId = ctx.organizationId;
-      const plan = await ctx.step('begin', () =>
-        this.investigations.begin(organizationId, investigationId),
-      );
-      if (!plan) return { skipped: true as const };
       try {
+        const plan = await ctx.step('begin', () =>
+          this.investigations.begin(organizationId, investigationId),
+        );
+        if (!plan) return { skipped: true as const };
         const evidence: NewEvidence[] = [
           await ctx.step('deployments', () =>
             this.investigations.deploymentEvidence(organizationId, plan),

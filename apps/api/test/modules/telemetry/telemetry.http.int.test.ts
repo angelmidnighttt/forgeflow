@@ -324,6 +324,28 @@ describe('datasources', () => {
     expect(res.body.error.code).toBe('VALIDATION_FAILED');
   });
 
+  it('refuse a name another integration of the organization has, in any case', async () => {
+    const s = await setup();
+    const prom = await datasource(s, { kind: 'prometheus', name: 'Metrics', url: backendUrl });
+    const logs = await datasource(s, { kind: 'loki', name: 'Logs', url: backendUrl });
+    const taken = await s
+      .api('post', '/telemetry/datasources')
+      .send({ kind: 'tempo', name: 'METRICS', url: backendUrl })
+      .expect(409);
+    expect(taken.body.error).toMatchObject({ code: 'NAME_TAKEN', details: { field: 'name' } });
+    // Renaming onto another's name too; the rename changed nothing.
+    await s.api('patch', `/telemetry/datasources/${logs.id}`).send({ name: 'metrics' }).expect(409);
+    const names = (await s.api('get', '/telemetry/datasources').expect(200)).body.data.map(
+      (d: Datasource) => d.name,
+    );
+    expect(names.sort()).toEqual(['Logs', 'Metrics']);
+    // Alert sources share the namespace: they are integrations too.
+    await s
+      .api('post', '/alerting/integrations')
+      .send({ name: prom.name, kind: 'webhook' })
+      .expect(409);
+  });
+
   it('are managed by managers only, and stay in their organization', async () => {
     const s = await setup();
     const member = await verifiedUser(app, database);
@@ -512,6 +534,27 @@ describe('investigations', () => {
       .where(eq(aiEvidence.investigationId, second.id));
     expect(evidence).toBeDefined();
   }, 90_000);
+
+  it('fail, and can be gathered again, when cancelled before they begin', async () => {
+    const s = await setup();
+    const incident = await openIncident(s);
+    const latest = (
+      await s.api('get', `/incidents/${incident.id}/investigations/latest`).expect(200)
+    ).body.data as Investigation;
+    // Cancelled from the Workflow page before any worker took the run: no step has run yet.
+    await s
+      .api('post', `/workflows/runs/${encodeURIComponent(`investigation:${latest.id}`)}/cancel`)
+      .send({ reason: 'not needed' })
+      .expect(204);
+    const failed = await finished(s, incident.id);
+    expect(failed).toMatchObject({
+      id: latest.id,
+      status: 'failed',
+      error: 'Gathering the evidence was cancelled.',
+    });
+    // Not stuck as "in progress": a new gathering is accepted.
+    await s.api('post', `/incidents/${incident.id}/investigations`).expect(202);
+  });
 
   it('stay in their organization', async () => {
     const s = await setup();

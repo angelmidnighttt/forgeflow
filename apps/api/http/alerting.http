@@ -1,0 +1,394 @@
+# Gọi thử các endpoint cảnh báo bằng REST Client (humao.rest-client): nguồn alert (Alertmanager
+# hoặc webhook chung), gửi alert vào webhook, quy tắc gắn alert vào project, danh sách alert và
+# quy tắc email thông báo. Bấm "Send Request" phía trên mỗi request; lần đầu chạy từ trên xuống.
+#
+# Trước tiên: đăng nhập bằng auth.http, rồi chạy "Lấy access token" bên dưới. Cần một org có
+# project mà bạn là owner hoặc admin. Org đầu tiên và project đầu tiên của nó được dùng.
+#
+# Quyền: xem (incidents.read) là mọi vai trò; thêm / sửa / xoá (alerting.manage) chỉ owner,
+# admin → member, viewer nhận 403 ROLE_NOT_ALLOWED.
+#
+# Luồng: alert vào webhook (trả 202 ngay, chỉ lưu lại) → process `worker` (có trong `npm run dev`)
+# xử lý trong vài giây: khớp quy tắc gắn (theo label) → mở / cập nhật incident của project (xem
+# incidents.http) → email cho người trong quy tắc thông báo (Mailpit: http://localhost:8025).
+# Alert không khớp quy tắc nào nằm ở "Alert chưa gắn", không mở incident.
+
+@baseUrl = http://localhost:4000/api/v1
+@accessToken = {{refresh.response.body.$.data.accessToken}}
+@orgId = {{orgs.response.body.$.data[0].id}}
+@projectId = {{projects.response.body.$.data[0].id}}
+@productionId = {{projects.response.body.$.data[0].environments[2].id}}
+@userId = {{me.response.body.$.data.id}}
+
+# Nguồn alert vừa tạo: id, URL webhook và token (token chỉ có trong response lúc tạo / đổi).
+@amId = {{createAm.response.body.$.data.integrationId}}
+@amToken = {{createAm.response.body.$.data.token}}
+@hookId = {{createHook.response.body.$.data.integrationId}}
+@hookToken = {{createHook.response.body.$.data.token}}
+@ruleId = {{createRule.response.body.$.data.id}}
+@notificationRuleId = {{createNotification.response.body.$.data.id}}
+
+# Thời điểm bắt đầu của alert thử. Alertmanager gửi lại cùng startsAt khi alert còn bắn, nên
+# gửi lại với giá trị này = cùng một lần bắn (không mở incident mới). Đổi để giả một lần bắn mới.
+@startsAt = 2026-12-01T00:00:00Z
+
+
+### Lấy access token từ refresh cookie (chạy lại khi token hết hạn sau 15 phút)
+# @name refresh
+POST {{baseUrl}}/auth/refresh
+
+### Người dùng hiện tại (id dùng làm người nhận email)
+# @name me
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{accessToken}}
+
+### Các org của bạn (org đầu tiên được dùng bên dưới)
+# @name orgs
+GET {{baseUrl}}/organizations
+Authorization: Bearer {{accessToken}}
+
+### Các project của org (project đầu tiên và environment production của nó được dùng)
+# @name projects
+GET {{baseUrl}}/organizations/{{orgId}}/projects
+Authorization: Bearer {{accessToken}}
+
+
+### ───────────────────────── Nguồn alert ─────────────────────────
+
+### Thêm nguồn Alertmanager → 201 { integrationId, webhookUrl, token }. Token chỉ hiện lần này:
+# dán vào alertmanager.yml (http_config.authorization: type Bearer, credentials <token>).
+# @name createAm
+POST {{baseUrl}}/organizations/{{orgId}}/alerting/integrations
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "name": "Prometheus staging",
+  "kind": "alertmanager"
+}
+
+### Thêm nguồn webhook chung (cho Grafana, script, dịch vụ khác) → 201, cùng dạng response
+# @name createHook
+POST {{baseUrl}}/organizations/{{orgId}}/alerting/integrations
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "name": "Webhook thử",
+  "kind": "webhook"
+}
+
+### Các nguồn alert: URL webhook, lần nhận alert gần nhất (không có token)
+GET {{baseUrl}}/organizations/{{orgId}}/alerting/integrations
+Authorization: Bearer {{accessToken}}
+
+### Gửi lại "Thêm nguồn Alertmanager" (cùng tên) → 409 NAME_TAKEN: tên integration là duy nhất
+# trong org, không phân biệt hoa thường, tính cả GitHub và nguồn dữ liệu telemetry.
+
+### Loại không hợp lệ → 400 VALIDATION_FAILED
+POST {{baseUrl}}/organizations/{{orgId}}/alerting/integrations
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "name": "Sai loại",
+  "kind": "grafana"
+}
+
+
+
+### ───────────────────────── Quy tắc gắn alert ─────────────────────────
+# Thử từ trên xuống (position 0 trước); quy tắc đầu tiên có MỌI label khớp quyết định project.
+# environmentId null: environment lấy từ label environment / env / namespace của alert.
+
+### Thêm quy tắc → 201: alert có service=checkout vào project đầu tiên, environment theo label
+# @name createRule
+POST {{baseUrl}}/organizations/{{orgId}}/alerting/rules
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "name": "checkout",
+  "matchers": { "service": "checkout" },
+  "projectId": "{{projectId}}",
+  "environmentId": null
+}
+
+### Thêm quy tắc thứ hai, cố định environment production
+POST {{baseUrl}}/organizations/{{orgId}}/alerting/rules
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "name": "payments production",
+  "matchers": { "team": "payments", "tier": "backend" },
+  "projectId": "{{projectId}}",
+  "environmentId": "{{productionId}}"
+}
+
+### Các quy tắc theo thứ tự thử
+GET {{baseUrl}}/organizations/{{orgId}}/alerting/rules
+Authorization: Bearer {{accessToken}}
+
+### Sửa quy tắc (gửi trường nào đổi trường đó) → 200. Đổi "position" để xếp lại thứ tự
+PATCH {{baseUrl}}/organizations/{{orgId}}/alerting/rules/{{ruleId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "matchers": { "service": "checkout", "severity": "critical" },
+  "position": 1
+}
+
+### Trả lại matcher cũ (để các alert thử bên dưới khớp)
+PATCH {{baseUrl}}/organizations/{{orgId}}/alerting/rules/{{ruleId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "matchers": { "service": "checkout" },
+  "position": 0
+}
+
+### Không có label nào / tên label sai / body rỗng {} → 400 VALIDATION_FAILED
+POST {{baseUrl}}/organizations/{{orgId}}/alerting/rules
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "name": "sai",
+  "matchers": {},
+  "projectId": "{{projectId}}"
+}
+
+
+### ───────────────────────── Gửi alert vào webhook ─────────────────────────
+# Không dùng access token người dùng: nguồn alert xác thực bằng token của nó. Trả 202
+# { id, duplicate } ngay; gửi lại đúng lần giao đó thì duplicate: true và không xử lý lần hai.
+# Kết quả (alert, incident) xuất hiện sau vài giây, khi worker xử lý xong: xem "Mọi alert" bên
+# dưới và incidents.http.
+
+### Alertmanager: một alert đang bắn, khớp quy tắc "checkout" → 202; worker mở incident
+# "Checkout chậm" ở production (tiêu đề lấy từ annotation summary)
+POST {{baseUrl}}/webhooks/alertmanager/{{amId}}
+Authorization: Bearer {{amToken}}
+Content-Type: application/json
+
+{
+  "version": "4",
+  "status": "firing",
+  "receiver": "forgeflow",
+  "groupKey": "{}:{alertname=\"CheckoutSlow\"}",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "CheckoutSlow",
+        "service": "checkout",
+        "environment": "production",
+        "severity": "critical"
+      },
+      "annotations": { "summary": "Checkout chậm", "description": "p95 > 2s trong 5 phút" },
+      "startsAt": "{{startsAt}}",
+      "generatorURL": "https://prometheus.example.com/graph?g0.expr=up"
+    }
+  ]
+}
+
+### Alertmanager: alert đó hết → 202; incident ghi "alert đã hết" (incident vẫn mở cho tới khi
+# có người đánh dấu đã xử lý)
+POST {{baseUrl}}/webhooks/alertmanager/{{amId}}
+Authorization: Bearer {{amToken}}
+Content-Type: application/json
+
+{
+  "version": "4",
+  "status": "resolved",
+  "receiver": "forgeflow",
+  "groupKey": "{}:{alertname=\"CheckoutSlow\"}",
+  "alerts": [
+    {
+      "status": "resolved",
+      "labels": {
+        "alertname": "CheckoutSlow",
+        "service": "checkout",
+        "environment": "production",
+        "severity": "critical"
+      },
+      "annotations": { "summary": "Checkout chậm" },
+      "startsAt": "{{startsAt}}",
+      "endsAt": "2026-12-01T00:20:00Z"
+    }
+  ]
+}
+
+### Webhook chung: dạng đơn giản { alerts: [{ name, status?, severity?, labels, summary }] } → 202.
+# Label service=ui không khớp quy tắc nào → vào "Alert chưa gắn", không mở incident.
+POST {{baseUrl}}/webhooks/alerts/{{hookId}}
+Authorization: Bearer {{hookToken}}
+Content-Type: application/json
+
+{
+  "alerts": [
+    {
+      "name": "DiskFull",
+      "severity": "high",
+      "labels": { "service": "ui", "environment": "production" },
+      "summary": "Disk 95% full"
+    }
+  ]
+}
+
+### Token sai → 401 UNAUTHORIZED (không ghi gì)
+POST {{baseUrl}}/webhooks/alerts/{{hookId}}
+Authorization: Bearer token-sai
+Content-Type: application/json
+
+{
+  "alerts": [{ "name": "DiskFull", "labels": { "service": "ui" } }]
+}
+
+### Body sai dạng (thiếu "alerts") → 400 VALIDATION_FAILED
+POST {{baseUrl}}/webhooks/alerts/{{hookId}}
+Authorization: Bearer {{hookToken}}
+Content-Type: application/json
+
+{
+  "name": "DiskFull"
+}
+
+### Đổi token nguồn Alertmanager → 200 { secret, value }: `value` là token mới (chỉ hiện lần này),
+# token cũ ngừng hoạt động ngay. Muốn gửi tiếp các alert ở trên: dán `value` vào @amToken (thay
+# biểu thức {{createAm…}} ở đầu file).
+# @name rotateAm
+POST {{baseUrl}}/organizations/{{orgId}}/integrations/{{amId}}/secrets/token/rotate
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{}
+
+### Token cũ sau khi đổi → 401 UNAUTHORIZED
+POST {{baseUrl}}/webhooks/alertmanager/{{amId}}
+Authorization: Bearer {{amToken}}
+Content-Type: application/json
+
+{
+  "status": "firing",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "CheckoutSlow",
+        "service": "checkout",
+        "environment": "production",
+        "severity": "critical"
+      },
+      "annotations": { "summary": "Checkout chậm" },
+      "startsAt": "{{startsAt}}"
+    }
+  ]
+}
+
+### Token mới → 202 (cùng alert CheckoutSlow ở trên, cùng startsAt: worker coi là lần gửi lại của
+# lần bắn đã hết, không mở incident mới)
+POST {{baseUrl}}/webhooks/alertmanager/{{amId}}
+Authorization: Bearer {{rotateAm.response.body.$.data.value}}
+Content-Type: application/json
+
+{
+  "status": "firing",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "CheckoutSlow",
+        "service": "checkout",
+        "environment": "production",
+        "severity": "critical"
+      },
+      "annotations": { "summary": "Checkout chậm" },
+      "startsAt": "{{startsAt}}"
+    }
+  ]
+}
+
+
+### ───────────────────────── Alert ─────────────────────────
+# Mọi vai trò. Mới nhất trước, 50 mỗi trang (limit 1–100).
+
+### Mọi alert của org
+# @name alerts
+GET {{baseUrl}}/organizations/{{orgId}}/alerts
+Authorization: Bearer {{accessToken}}
+
+### "Alert chưa gắn": không khớp quy tắc nào (mapped=false), đang bắn
+GET {{baseUrl}}/organizations/{{orgId}}/alerts?mapped=false&status=firing
+Authorization: Bearer {{accessToken}}
+
+### Trang tiếp theo: cursor lấy từ nextCursor của request "Mọi alert" (null là hết trang: khi đó request này trả 400 BAD_REQUEST vì cursor không hợp lệ)
+GET {{baseUrl}}/organizations/{{orgId}}/alerts?cursor={{alerts.response.body.$.data.nextCursor}}
+Authorization: Bearer {{accessToken}}
+
+
+### ───────────────────────── Quy tắc email thông báo ─────────────────────────
+# Ai nhận email khi incident mở và khi được xử lý. Mỗi người nhận tối đa 10 email / 10 phút.
+
+### Thêm quy tắc → 201: mọi project (projectId null), từ mức high trở lên, gửi cho bạn.
+# minSeverity: critical | high | medium | low. recipientUserIds: 1–50 thành viên của org.
+# @name createNotification
+POST {{baseUrl}}/organizations/{{orgId}}/alerting/notification-rules
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "name": "Trực sự cố",
+  "projectId": null,
+  "minSeverity": "high",
+  "recipientUserIds": ["{{userId}}"]
+}
+
+### Các quy tắc thông báo
+GET {{baseUrl}}/organizations/{{orgId}}/alerting/notification-rules
+Authorization: Bearer {{accessToken}}
+
+### Tắt quy tắc (gửi trường nào đổi trường đó) → 200
+PATCH {{baseUrl}}/organizations/{{orgId}}/alerting/notification-rules/{{notificationRuleId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "enabled": false
+}
+
+### Bật lại, chỉ cho project đầu tiên, từ mức medium
+PATCH {{baseUrl}}/organizations/{{orgId}}/alerting/notification-rules/{{notificationRuleId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "enabled": true,
+  "projectId": "{{projectId}}",
+  "minSeverity": "medium"
+}
+
+### Người nhận không phải thành viên của org → 400 VALIDATION_FAILED
+POST {{baseUrl}}/organizations/{{orgId}}/alerting/notification-rules
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "name": "Người ngoài",
+  "recipientUserIds": ["00000000-0000-4000-8000-000000000000"]
+}
+
+
+### ───────────────────────── Dọn dẹp ─────────────────────────
+
+### Xoá quy tắc thông báo → 204
+DELETE {{baseUrl}}/organizations/{{orgId}}/alerting/notification-rules/{{notificationRuleId}}
+Authorization: Bearer {{accessToken}}
+
+### Xoá quy tắc gắn alert → 204 (alert mới khớp nó sẽ vào "Alert chưa gắn"). Nguồn alert không
+# xoá được; muốn ngừng nhận thì thu hồi token (integrations.http, "Thu hồi secret").
+DELETE {{baseUrl}}/organizations/{{orgId}}/alerting/rules/{{ruleId}}
+Authorization: Bearer {{accessToken}}

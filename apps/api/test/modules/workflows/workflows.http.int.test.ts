@@ -239,6 +239,8 @@ describe('workflow runs', () => {
     await work();
     const cancelled = await detail(s, stopped);
     expect(cancelled.status).toBe('cancelled');
+    // Why, as asked the first time (the second ask had no reason and changed nothing).
+    expect(cancelled.error).toEqual({ type: 'cancelled', reason: 'not needed' });
     await s
       .api('post', `${path(stopped)}/cancel`)
       .send({})

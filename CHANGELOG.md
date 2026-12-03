@@ -13,10 +13,18 @@ Workflow engine bền của riêng ForgeFlow, trên PostgreSQL: việc nền nhi
 - **Trang Workflow** (owner, admin): danh sách run lọc theo trạng thái; trang run có các bước (lần thử, thời gian, lỗi, kết quả đã che bí mật), tín hiệu, đầu vào / kết quả, diễn biến; nút huỷ, chạy lại run lỗi, gửi tín hiệu, đều ghi nhật ký. Thẻ Bằng chứng của incident có link tới run của nó.
 - Service **`workflow-worker`** (cùng image api) với metric Prometheus; **Prometheus và Alertmanager của ForgeFlow** trên server (chỉ mở ở loopback) gửi email tới `OPS_ALERT_EMAILS` khi worker không trả lời, hàng đợi chờ lâu, nhiều run đổi worker, run lỗi tăng hay có non-determinism. Mỗi run lỗi cũng được gửi email báo lỗi như các việc nền khác. Log của run có `run_id`, `step_key`; trace có span cho run và từng bước, nối vào trace đã bắt đầu nó.
 - `guides/workflows.md`; benchmark `npm run bench -w @forgeflow/workflow-engine`. Smoke test của CI khởi động cả `workflow-worker` từ image trước khi đẩy lên registry.
+- `apps/api/http/`: file REST Client cho mọi endpoint của api (thêm GitHub / integration, deployment, cảnh báo, incident, telemetry, workflow bên cạnh auth, organization, project), có ghi chú quyền, mã trả về và lỗi của từng request.
 
 ### Thay đổi
 
 - Thanh điều hướng của một organization nằm ở hàng riêng dưới tên org và tài khoản, ở mọi độ rộng màn hình. Trước đây trên desktop mười mục không vừa một hàng: chữ bị gãy dòng và nút Đăng xuất tràn ra ngoài.
+
+### Sửa
+
+- Thêm nguồn alert hay nguồn dữ liệu telemetry (hoặc đổi tên nguồn dữ liệu) trùng tên một integration khác của org, không phân biệt hoa thường: trả 409 `NAME_TAKEN` ("Tên này đã được dùng."), thay vì 500 kèm một email báo lỗi gửi người vận hành.
+- Huỷ run thu thập bằng chứng trước khi nó bắt đầu (vd. trong 30 giây chờ của incident mở từ alert) làm lần thu thập kẹt "đang chờ" mãi, và "Thu thập lại" bị từ chối. Giờ lần thu thập chuyển "thất bại" ("Gathering the evidence was cancelled.") và thu thập lại được.
+- Trang một run đã huỷ ghi lý do huỷ (`cancelled: <lý do>`), không chỉ `cancelled`.
+- `npm run dev` khởi động cả `workflow-worker`; trước đây run thu thập bằng chứng ở máy dev nằm mãi ở "chờ chạy".
 
 ### Cần làm khi nâng cấp server
 

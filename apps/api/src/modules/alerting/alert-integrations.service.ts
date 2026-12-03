@@ -10,6 +10,7 @@ import { API_PREFIX } from '../../common/constants/http.constants.js';
 import { API_ENV, DATABASE } from '../../common/constants/injection-tokens.js';
 import type { AlertIntegrationKind } from '../../common/types/alerting.types.js';
 import type { AuditActor } from '../../common/types/audit.types.js';
+import { isUniqueViolation } from '../../common/utils/pg-error.util.js';
 import type { ApiEnv } from '../../config/env.js';
 import { IntegrationsService } from '../integrations/integrations.service.js';
 import { ALERT_TOKEN_SECRET } from './alert-intake.service.js';
@@ -31,21 +32,31 @@ export class AlertIntegrationsService {
     @Inject(IntegrationsService) private readonly integrations: IntegrationsService,
   ) {}
 
-  /** Creates one; its token is in the answer this once. */
+  /**
+   * Creates one; its token is in the answer this once. 'name_taken' when another integration of
+   * the organization (of any kind) already has the name, in any case.
+   */
   async create(
     actor: AuditActor,
     organizationId: string,
     body: CreateAlertIntegrationRequest,
-  ): Promise<CreatedAlertIntegration> {
-    const { integration, generated } = await this.integrations.create(
-      organizationId,
-      {
-        kind: body.kind,
-        name: body.name,
-        secrets: [{ name: ALERT_TOKEN_SECRET, source: 'generated' }],
-      },
-      actor,
-    );
+  ): Promise<CreatedAlertIntegration | 'name_taken'> {
+    let created: Awaited<ReturnType<IntegrationsService['create']>>;
+    try {
+      created = await this.integrations.create(
+        organizationId,
+        {
+          kind: body.kind,
+          name: body.name,
+          secrets: [{ name: ALERT_TOKEN_SECRET, source: 'generated' }],
+        },
+        actor,
+      );
+    } catch (error) {
+      if (isUniqueViolation(error, 'integrations_organization_name_key')) return 'name_taken';
+      throw error;
+    }
+    const { integration, generated } = created;
     const token = generated[ALERT_TOKEN_SECRET];
     if (!token) throw new Error('The alert integration was created without its token');
     return {

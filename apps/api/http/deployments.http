@@ -1,0 +1,210 @@
+# Gọi thử API token của project, báo deploy từ pipeline và danh sách deployment bằng REST Client
+# (humao.rest-client). Bấm "Send Request" phía trên mỗi request; lần đầu chạy từ trên xuống.
+#
+# Trước tiên: đăng nhập bằng auth.http, rồi chạy "Lấy access token" bên dưới. Cần một org có
+# project mà bạn là owner hoặc admin (tạo bằng projects.http nếu chưa có). Org đầu tiên và
+# project đầu tiên của nó được dùng; đổi chỉ số hoặc dán id nếu muốn khác.
+#
+# Hai loại xác thực trong file này:
+# - Access token của người dùng (Authorization: Bearer <access token>) cho phần quản lý token và
+#   xem deployment.
+# - API token của project (Authorization: Bearer ffp_…) cho phần "Báo deploy": pipeline dùng
+#   token này, không dùng tài khoản người.
+
+@baseUrl = http://localhost:4000/api/v1
+@accessToken = {{refresh.response.body.$.data.accessToken}}
+@orgId = {{orgs.response.body.$.data[0].id}}
+@projectId = {{projects.response.body.$.data[0].id}}
+@productionId = {{projects.response.body.$.data[0].environments[2].id}}
+
+# API token vừa tạo: id để thu hồi, secret (ffp_…) để báo deploy. Secret chỉ có trong response
+# của "Tạo API token"; gửi lại request đó là tạo token mới.
+@tokenId = {{createToken.response.body.$.data.token.id}}
+@ciToken = {{createToken.response.body.$.data.secret}}
+@deploymentId = {{report.response.body.$.data.id}}
+
+# Idempotency-Key: pipeline gửi lại cùng key khi thử lại → không báo trùng. Đổi giá trị này
+# (vd. thêm số) để báo một lần deploy mới.
+@runKey = ci-run-1001
+
+
+### Lấy access token từ refresh cookie (chạy lại khi token hết hạn sau 15 phút)
+# @name refresh
+POST {{baseUrl}}/auth/refresh
+
+### Các org của bạn (org đầu tiên được dùng bên dưới)
+# @name orgs
+GET {{baseUrl}}/organizations
+Authorization: Bearer {{accessToken}}
+
+### Các project của org (project đầu tiên và environment production của nó được dùng)
+# @name projects
+GET {{baseUrl}}/organizations/{{orgId}}/projects
+Authorization: Bearer {{accessToken}}
+
+
+### ───────────────────────── API token của project ─────────────────────────
+# Owner / admin (api_tokens.manage). Member, viewer → 403 ROLE_NOT_ALLOWED.
+
+### Tạo API token → 201 { token, secret }. `secret` (ffp_…) chỉ hiện lần này; ForgeFlow chỉ giữ
+# bản băm. Bỏ "expiresInDays" là token không hết hạn (1–365 ngày).
+# @name createToken
+POST {{baseUrl}}/organizations/{{orgId}}/projects/{{projectId}}/api-tokens
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "name": "GitLab CI production",
+  "expiresInDays": 90
+}
+
+### Các token của project, mới nhất trước, kể cả đã thu hồi / hết hạn: tiền tố, lần dùng gần nhất
+GET {{baseUrl}}/organizations/{{orgId}}/projects/{{projectId}}/api-tokens
+Authorization: Bearer {{accessToken}}
+
+### Tên trống → 400 VALIDATION_FAILED
+POST {{baseUrl}}/organizations/{{orgId}}/projects/{{projectId}}/api-tokens
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "name": "   "
+}
+
+
+### ───────────────────────── Báo deploy (pipeline, dùng API token) ─────────────────────────
+# Giống tools/report-deployment.sh. Project là project của token; environment theo TÊN (tên
+# mới thì environment được thêm vào project).
+
+### 1. Bắt đầu deploy → 201, trạng thái mặc định in_progress. Thiếu Idempotency-Key → 400
+# @name report
+POST {{baseUrl}}/deployments
+Authorization: Bearer {{ciToken}}
+Idempotency-Key: {{runKey}}
+Content-Type: application/json
+
+{
+  "environment": "production",
+  "version": "v1.4.0",
+  "sha": "0123456789abcdef0123456789abcdef01234567",
+  "ref": "main",
+  "url": "https://ci.example.com/jobs/1001",
+  "description": "Deploy từ REST Client",
+  "creator": "ci-bot"
+}
+
+### 2. Gửi lại y hệt (pipeline thử lại) → 200, CÙNG deployment, không tạo bản mới
+POST {{baseUrl}}/deployments
+Authorization: Bearer {{ciToken}}
+Idempotency-Key: {{runKey}}
+Content-Type: application/json
+
+{
+  "environment": "production",
+  "version": "v1.4.0",
+  "sha": "0123456789abcdef0123456789abcdef01234567",
+  "ref": "main",
+  "url": "https://ci.example.com/jobs/1001",
+  "description": "Deploy từ REST Client",
+  "creator": "ci-bot"
+}
+
+### 3. Cùng key nhưng nội dung khác → 422 IDEMPOTENCY_KEY_REUSED
+POST {{baseUrl}}/deployments
+Authorization: Bearer {{ciToken}}
+Idempotency-Key: {{runKey}}
+Content-Type: application/json
+
+{
+  "environment": "production",
+  "version": "v9.9.9"
+}
+
+### 4. Kết thúc deploy → 200, trạng thái success (hoặc failure, error, cancelled)
+PATCH {{baseUrl}}/deployments/{{deploymentId}}
+Authorization: Bearer {{ciToken}}
+Content-Type: application/json
+
+{
+  "status": "success",
+  "environmentUrl": "https://app.example.com"
+}
+
+### Thiếu Idempotency-Key → 400 BAD_REQUEST
+POST {{baseUrl}}/deployments
+Authorization: Bearer {{ciToken}}
+Content-Type: application/json
+
+{
+  "environment": "production"
+}
+
+### SHA sai dạng, URL không phải http(s) → 400 VALIDATION_FAILED, details từng trường
+POST {{baseUrl}}/deployments
+Authorization: Bearer {{ciToken}}
+Idempotency-Key: ci-run-sai
+Content-Type: application/json
+
+{
+  "environment": "production",
+  "sha": "khong-phai-sha",
+  "url": "ftp://ci.example.com/1"
+}
+
+### Token không hợp lệ → 401 UNAUTHORIZED
+POST {{baseUrl}}/deployments
+Authorization: Bearer ffp_khong_hop_le
+Idempotency-Key: ci-run-x
+Content-Type: application/json
+
+{
+  "environment": "production"
+}
+
+### Access token của người dùng thay cho API token → 401 (endpoint này chỉ nhận API token)
+POST {{baseUrl}}/deployments
+Authorization: Bearer {{accessToken}}
+Idempotency-Key: ci-run-y
+Content-Type: application/json
+
+{
+  "environment": "production"
+}
+
+
+### ───────────────────────── Danh sách deployment ─────────────────────────
+# Mọi vai trò (projects.read). Mới nhất trước, 30 mỗi trang (limit 1–100).
+
+### Mọi deployment và lần chạy CI của project
+# @name deployments
+GET {{baseUrl}}/organizations/{{orgId}}/projects/{{projectId}}/deployments
+Authorization: Bearer {{accessToken}}
+
+### Lọc: chỉ deploy (kind=deployment; CI là workflow_run), chỉ production, chỉ success
+GET {{baseUrl}}/organizations/{{orgId}}/projects/{{projectId}}/deployments?kind=deployment&environmentId={{productionId}}&status=success&limit=10
+Authorization: Bearer {{accessToken}}
+
+### Trang tiếp theo: cursor lấy từ nextCursor của request "Mọi deployment" (null là hết trang: khi đó request này trả 400 BAD_REQUEST vì cursor không hợp lệ)
+GET {{baseUrl}}/organizations/{{orgId}}/projects/{{projectId}}/deployments?cursor={{deployments.response.body.$.data.nextCursor}}
+Authorization: Bearer {{accessToken}}
+
+### Giá trị lọc sai → 400 VALIDATION_FAILED
+GET {{baseUrl}}/organizations/{{orgId}}/projects/{{projectId}}/deployments?status=xong&limit=500
+Authorization: Bearer {{accessToken}}
+
+
+### ───────────────────────── Thu hồi token ─────────────────────────
+
+### Thu hồi API token → 204. Từ đó mọi request "Báo deploy" bằng token này → 401
+DELETE {{baseUrl}}/organizations/{{orgId}}/projects/{{projectId}}/api-tokens/{{tokenId}}
+Authorization: Bearer {{accessToken}}
+
+### Báo deploy bằng token đã thu hồi → 401 UNAUTHORIZED
+POST {{baseUrl}}/deployments
+Authorization: Bearer {{ciToken}}
+Idempotency-Key: ci-run-sau-thu-hoi
+Content-Type: application/json
+
+{
+  "environment": "production"
+}

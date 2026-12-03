@@ -244,6 +244,16 @@ describe('alert sources', () => {
     expect(refused.body.error.code).toBe('ROLE_NOT_ALLOWED');
   });
 
+  it('refuse a name another integration of the organization has, in any case', async () => {
+    const s = await setup();
+    const taken = await s
+      .api('post', '/alerting/integrations')
+      .send({ name: 'PROMETHEUS', kind: 'webhook' })
+      .expect(409);
+    expect(taken.body.error).toMatchObject({ code: 'NAME_TAKEN', details: { field: 'name' } });
+    expect((await s.api('get', '/alerting/integrations').expect(200)).body.data).toHaveLength(1);
+  });
+
   it('refuse a wrong or missing token, and an unknown integration, alike', async () => {
     const s = await setup();
     const body = alertmanagerBody([{ labels: { alertname: 'X', service: s.service } }]);

@@ -35,7 +35,7 @@ import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
 import type { AuditActor } from '../../common/types/audit.types.js';
 import type { MembershipContext } from '../../common/types/organization.types.js';
 import { incidentNotFound } from '../../common/utils/incident-errors.util.js';
-import { projectNotFound } from '../../common/utils/project-errors.util.js';
+import { nameTaken, projectNotFound } from '../../common/utils/project-errors.util.js';
 import {
   datasourceNotFound,
   invalidField,
@@ -48,6 +48,7 @@ import { InvestigationsService } from './investigations.service.js';
 import { QueryTemplatesService, type QueryTemplateOutcome } from './query-templates.service.js';
 
 const uuid = new ZodValidationPipe(z.uuid());
+const INTEGRATION_NAME_TAKEN = 'This organization already has an integration with this name.';
 
 function datasourceOrThrow(outcome: DatasourceOutcome): Datasource {
   switch (outcome.status) {
@@ -57,6 +58,8 @@ function datasourceOrThrow(outcome: DatasourceOutcome): Datasource {
       throw datasourceNotFound();
     case 'invalid':
       throw invalidField(outcome.path, outcome.message);
+    case 'name_taken':
+      throw nameTaken(INTEGRATION_NAME_TAKEN);
   }
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { WORKFLOW_RUN_STATUSES, type WorkflowRun } from '@forgeflow/contracts';
 import {
+  errorText,
   eventLabel,
   formatSpan,
   RUN_STATUS_LABELS,
@@ -63,6 +64,19 @@ describe('workflow labels', () => {
     expect(
       runNote(run({ status: 'failed', error: { type: 'step_failed', message: 'boom' } }), NOW),
     ).toBe('boom');
+  });
+
+  it('shows why a run failed, or why it was cancelled', () => {
+    expect(errorText({ type: 'step_failed', message: 'boom', step: 'apply' })).toBe(
+      'step_failed: boom',
+    );
+    // The engine records a cancel's reason under `reason`, not `message`.
+    expect(errorText({ type: 'cancelled', reason: 'Huỷ từ trang Workflow' })).toBe(
+      'cancelled: Huỷ từ trang Workflow',
+    );
+    expect(errorText({ type: 'cancelled', reason: null })).toBe('cancelled');
+    expect(errorText({ code: 7 })).toBe('{\n  "code": 7\n}');
+    expect(errorText(null)).toBe(null);
   });
 
   it('formats spans and names events, keeping unknown ones as they are', () => {

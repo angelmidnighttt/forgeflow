@@ -1,0 +1,242 @@
+# Gọi thử các endpoint telemetry bằng REST Client (humao.rest-client): nguồn dữ liệu
+# (Prometheus, Loki, Tempo), truy vấn mẫu của project, và bằng chứng của incident.
+# Bấm "Send Request" phía trên mỗi request; lần đầu chạy từ trên xuống.
+#
+# Trước tiên: đăng nhập bằng auth.http, rồi chạy "Lấy access token" bên dưới. Cần một org có
+# project mà bạn là owner hoặc admin. Org đầu tiên và project đầu tiên của nó được dùng.
+#
+# Quyền:
+# - Nguồn dữ liệu: xem mọi vai trò (integrations.read); thêm / sửa / xoá / kiểm tra chỉ owner,
+#   admin (integrations.manage).
+# - Truy vấn mẫu: xem mọi vai trò (projects.read); thêm / sửa / xoá chỉ owner, admin.
+# - Bằng chứng: xem mọi vai trò (incidents.read); thu thập lại owner, admin, member.
+#
+# ForgeFlow chỉ kết nối tới địa chỉ CÔNG KHAI (chống SSRF): localhost, IP nội bộ, tên máy trong
+# mạng đều bị từ chối, kể cả khi chạy local. Để có nguồn chạy được ở local, dùng một Prometheus /
+# Loki / Tempo công khai (vd. của demo-app trên server) hoặc chỉ thử các trường hợp lỗi.
+
+@baseUrl = http://localhost:4000/api/v1
+@accessToken = {{refresh.response.body.$.data.accessToken}}
+@orgId = {{orgs.response.body.$.data[0].id}}
+@projectId = {{projects.response.body.$.data[0].id}}
+
+# Nguồn dữ liệu và truy vấn mẫu vừa tạo.
+@datasourceId = {{createDatasource.response.body.$.data.id}}
+@templateId = {{createTemplate.response.body.$.data.id}}
+# Incident đang mở đầu tiên của org (mở bằng incidents.http hoặc alerting.http).
+@incidentId = {{incidents.response.body.$.data.incidents[0].id}}
+
+
+### Lấy access token từ refresh cookie (chạy lại khi token hết hạn sau 15 phút)
+# @name refresh
+POST {{baseUrl}}/auth/refresh
+
+### Các org của bạn (org đầu tiên được dùng bên dưới)
+# @name orgs
+GET {{baseUrl}}/organizations
+Authorization: Bearer {{accessToken}}
+
+### Các project của org (project đầu tiên được dùng bên dưới)
+# @name projects
+GET {{baseUrl}}/organizations/{{orgId}}/projects
+Authorization: Bearer {{accessToken}}
+
+
+### ───────────────────────── Nguồn dữ liệu ─────────────────────────
+
+### Thêm nguồn Prometheus → 201. kind: prometheus | loki | tempo. auth: none | basic | bearer
+# (basic cần username + password, bearer cần token; mật khẩu / token được mã hoá, không bao giờ
+# trả về). Chỉ lưu, chưa kết nối: dùng "Kiểm tra kết nối" bên dưới. Tên trùng một integration
+# khác của org (không phân biệt hoa thường, kể cả nguồn alert) → 409 NAME_TAKEN.
+# @name createDatasource
+POST {{baseUrl}}/organizations/{{orgId}}/telemetry/datasources
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "kind": "prometheus",
+  "name": "Prometheus production",
+  "url": "https://prometheus.example.com",
+  "auth": "basic",
+  "username": "forgeflow",
+  "password": "mat-khau-cua-prometheus"
+}
+
+### Nguồn Tempo có link mở trace (Grafana Explore…): link phải chứa {traceId}
+POST {{baseUrl}}/organizations/{{orgId}}/telemetry/datasources
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "kind": "tempo",
+  "name": "Tempo production",
+  "url": "https://tempo.example.com",
+  "traceUrlTemplate": "https://grafana.example.com/explore?traceId={traceId}"
+}
+
+### Các nguồn dữ liệu: loại, URL, kiểu xác thực, có secret hay không (không có giá trị secret)
+GET {{baseUrl}}/organizations/{{orgId}}/telemetry/datasources
+Authorization: Bearer {{accessToken}}
+
+### Xem một nguồn
+GET {{baseUrl}}/organizations/{{orgId}}/telemetry/datasources/{{datasourceId}}
+Authorization: Bearer {{accessToken}}
+
+### Kiểm tra kết nối → 200 { ok, message, reason, latencyMs }. Lỗi vẫn là 200 với ok: false và
+# reason: blocked_address | unreachable | timeout | http_status | redirect | too_large |
+# bad_response. Tối đa 30 lần / 10 phút mỗi người (chung với "Thu thập lại") → 429.
+POST {{baseUrl}}/organizations/{{orgId}}/telemetry/datasources/{{datasourceId}}/test
+Authorization: Bearer {{accessToken}}
+
+### Sửa nguồn (gửi trường nào đổi trường đó) → 200. Không gửi password thì giữ mật khẩu cũ.
+# status "disabled": bỏ qua nguồn này khi thu thập bằng chứng.
+PATCH {{baseUrl}}/organizations/{{orgId}}/telemetry/datasources/{{datasourceId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "name": "Prometheus production (EU)",
+  "status": "disabled"
+}
+
+### Địa chỉ nội bộ → 400 VALIDATION_FAILED (path url). Thử thay bằng: http://127.0.0.1:9090,
+# http://10.0.0.5, http://169.254.169.254 (metadata cloud), https://prometheus.internal
+POST {{baseUrl}}/organizations/{{orgId}}/telemetry/datasources
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "kind": "prometheus",
+  "name": "Nội bộ",
+  "url": "http://localhost:9090"
+}
+
+### Mật khẩu trong URL → 400 (path url: để mật khẩu ở trường xác thực, không ở URL)
+POST {{baseUrl}}/organizations/{{orgId}}/telemetry/datasources
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "kind": "loki",
+  "name": "Loki lộ mật khẩu",
+  "url": "https://user:pass@loki.example.com"
+}
+
+### basic thiếu mật khẩu → 400 (path password); bearer thiếu token → 400 (path token)
+POST {{baseUrl}}/organizations/{{orgId}}/telemetry/datasources
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "kind": "loki",
+  "name": "Loki thiếu mật khẩu",
+  "url": "https://loki.example.com",
+  "auth": "basic",
+  "username": "forgeflow"
+}
+
+### Link trace cho nguồn không phải Tempo, hoặc thiếu {traceId} → 400 (path traceUrlTemplate)
+POST {{baseUrl}}/organizations/{{orgId}}/telemetry/datasources
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "kind": "prometheus",
+  "name": "Sai link trace",
+  "url": "https://prometheus.example.com",
+  "traceUrlTemplate": "https://grafana.example.com/explore"
+}
+
+
+### ───────────────────────── Truy vấn mẫu của project ─────────────────────────
+# Khi incident của project mở (hoặc khi thu thập lại), ForgeFlow chạy các truy vấn này trên
+# khoảng 30 phút trước → 30 phút sau lúc incident bắt đầu. Tối đa 10 truy vấn mỗi project.
+# Placeholder (đặt trong dấu nháy kép): {{project}}, {{environment}}, {{alertname}},
+# {{label.<tên>}} (label của alert đầu tiên). Thiếu giá trị thì truy vấn đó không chạy.
+#
+# Lưu ý: REST Client cũng dùng {{…}} cho biến của nó, nên trong body JSON dưới đây "{{" được viết
+# là \u007b\u007b (escape JSON của "{"): REST Client để yên, server đọc ra đúng {{label.job}}.
+# Ví dụ: "up{job=\"\u007b\u007blabel.job}}\"}" được lưu thành up{job="{{label.job}}"}.
+
+### Thêm truy vấn metric → 201. kind: metric | log | trace, phải khớp loại nguồn
+# (metric ↔ prometheus, log ↔ loki, trace ↔ tempo).
+# @name createTemplate
+POST {{baseUrl}}/organizations/{{orgId}}/projects/{{projectId}}/query-templates
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "kind": "metric",
+  "name": "Tỉ lệ request lỗi 5xx",
+  "query": "sum(rate(http_requests_total{job=\"\u007b\u007blabel.job}}\",code=~\"5..\"}[5m])) / sum(rate(http_requests_total{job=\"\u007b\u007blabel.job}}\"}[5m]))",
+  "datasourceId": "{{datasourceId}}"
+}
+
+### Các truy vấn mẫu của project, theo thứ tự chạy
+GET {{baseUrl}}/organizations/{{orgId}}/projects/{{projectId}}/query-templates
+Authorization: Bearer {{accessToken}}
+
+### Sửa truy vấn (gửi trường nào đổi trường đó) → 200. "position" để xếp lại thứ tự (0 = đầu)
+PATCH {{baseUrl}}/organizations/{{orgId}}/projects/{{projectId}}/query-templates/{{templateId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "name": "Target còn sống",
+  "query": "up{job=\"\u007b\u007blabel.job}}\"}",
+  "position": 0
+}
+
+### Placeholder không có → 400 VALIDATION_FAILED (path query)
+POST {{baseUrl}}/organizations/{{orgId}}/projects/{{projectId}}/query-templates
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "kind": "metric",
+  "name": "Placeholder lạ",
+  "query": "up{job=\"\u007b\u007bfoo}}\"}",
+  "datasourceId": "{{datasourceId}}"
+}
+
+### Loại truy vấn không khớp loại nguồn (log trên Prometheus) → 400 (path datasourceId)
+POST {{baseUrl}}/organizations/{{orgId}}/projects/{{projectId}}/query-templates
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "kind": "log",
+  "name": "Sai loại nguồn",
+  "query": "{service_name=\"\u007b\u007blabel.service}}\"}",
+  "datasourceId": "{{datasourceId}}"
+}
+
+
+### ───────────────────────── Bằng chứng của incident ─────────────────────────
+
+### Incident đang mở của org (incident đầu tiên được dùng bên dưới)
+# @name incidents
+GET {{baseUrl}}/organizations/{{orgId}}/incidents?active=true
+Authorization: Bearer {{accessToken}}
+
+### Lần thu thập gần nhất: status pending | running | done | failed, khoảng thời gian, và từng
+# bằng chứng (deployment, metric, log, trace) với status ok | truncated | empty | error.
+# Chưa có lần nào → 404.
+GET {{baseUrl}}/organizations/{{orgId}}/incidents/{{incidentId}}/investigations/latest
+Authorization: Bearer {{accessToken}}
+
+### Thu thập lại → 202 (chạy nền bằng workflow `investigation:<id>`, xem workflows.http).
+# Lần trước còn đang chạy → 409 CONFLICT. Viewer → 403.
+POST {{baseUrl}}/organizations/{{orgId}}/incidents/{{incidentId}}/investigations
+Authorization: Bearer {{accessToken}}
+
+
+### ───────────────────────── Dọn dẹp ─────────────────────────
+
+### Xoá truy vấn mẫu → 204 (bằng chứng đã thu thập bằng nó vẫn được giữ)
+DELETE {{baseUrl}}/organizations/{{orgId}}/projects/{{projectId}}/query-templates/{{templateId}}
+Authorization: Bearer {{accessToken}}
+
+### Xoá nguồn dữ liệu → 204; các truy vấn mẫu dùng nguồn này cũng bị xoá
+DELETE {{baseUrl}}/organizations/{{orgId}}/telemetry/datasources/{{datasourceId}}
+Authorization: Bearer {{accessToken}}

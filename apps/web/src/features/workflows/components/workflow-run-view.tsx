@@ -27,6 +27,7 @@ import { FormError } from '@/features/auth/components/form-alert';
 import { errorMessage } from '@/features/auth/messages';
 import { useOrganization } from '@/features/organizations/components/organization-scope';
 import {
+  errorText,
   eventLabel,
   formatSpan,
   RUN_STATUS_LABELS,
@@ -52,13 +53,6 @@ function decodeSegment(segment: string): string {
 
 function json(value: unknown): string {
   return value === undefined ? '' : JSON.stringify(value, null, 2);
-}
-
-function errorText(error: Record<string, unknown> | null): string | null {
-  if (!error) return null;
-  const message = typeof error.message === 'string' ? error.message : null;
-  const type = typeof error.type === 'string' ? error.type : null;
-  return [type, message].filter(Boolean).join(': ') || json(error);
 }
 
 /** One workflow run: its steps, signals and events, and steering it (cancel, retry, signal). */

@@ -81,6 +81,18 @@ export function formatSpan(from: string | null, to: string | null): string | nul
     : `${(ms / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} s`;
 }
 
+/**
+ * "type: detail" of a run's or a step's error. A failure carries a `message`; a cancelled run
+ * carries the `reason` it was cancelled for instead.
+ */
+export function errorText(error: Record<string, unknown> | null): string | null {
+  if (!error) return null;
+  const type = typeof error.type === 'string' ? error.type : null;
+  const detail = [error.message, error.reason].find((v) => typeof v === 'string') as
+    string | undefined;
+  return [type, detail].filter(Boolean).join(': ') || JSON.stringify(error, null, 2);
+}
+
 /** What a run is doing now, in a few words (null: its status says it all). */
 export function runNote(run: WorkflowRun, now = Date.now()): string | null {
   if (run.cancelRequested && !run.finishedAt) return 'đang chờ huỷ';

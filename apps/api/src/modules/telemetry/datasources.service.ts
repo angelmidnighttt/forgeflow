@@ -25,6 +25,7 @@ import {
 import type { AuditActor } from '../../common/types/audit.types.js';
 import type { DatasourceConfig, DatasourceConnection } from '../../common/types/telemetry.types.js';
 import { hostProblem, type AddressPolicy } from '../../common/utils/address-policy.util.js';
+import { isUniqueViolation } from '../../common/utils/pg-error.util.js';
 import { AuditService } from '../audit/audit.service.js';
 import { IntegrationSecretsService } from '../integrations/integration-secrets.service.js';
 import { DatasourceClientService } from './datasource-client.service.js';
@@ -59,7 +60,21 @@ export type DatasourceOutcome =
   | { status: 'saved'; datasource: Datasource }
   | { status: 'not_found' }
   /** A field the request cannot have like this: 400 with its path. */
-  | { status: 'invalid'; path: string; message: string };
+  | { status: 'invalid'; path: string; message: string }
+  /** Another integration of the organization (of any kind) already has the name, in any case. */
+  | { status: 'name_taken' };
+
+/** `work`, with the organization's unique integration name turned into an outcome. */
+async function orNameTaken(work: Promise<DatasourceOutcome>): Promise<DatasourceOutcome> {
+  try {
+    return await work;
+  } catch (error) {
+    if (isUniqueViolation(error, 'integrations_organization_name_key')) {
+      return { status: 'name_taken' };
+    }
+    throw error;
+  }
+}
 
 /**
  * An organization's telemetry datasources: integrations of kind prometheus, loki or tempo, whose
@@ -133,44 +148,46 @@ export class DatasourcesService {
       username: body.auth === 'basic' ? (body.username ?? null) : null,
       traceUrlTemplate: body.traceUrlTemplate,
     };
-    return this.database.withTenant(
-      { organizationId, userId: actor.userId },
-      async (tx): Promise<DatasourceOutcome> => {
-        const [row] = await tx
-          .insert(integrations)
-          .values({
-            organizationId,
-            kind: body.kind,
-            name: body.name,
-            config: { ...config },
-            createdBy: actor.userId,
-          })
-          .returning();
-        if (!row) throw new Error('Integration insert returned no row');
-        const secretName = secretNameOf(body.auth);
-        const value = body.auth === 'basic' ? body.password : body.token;
-        const stored: IntegrationSecret[] = [];
-        if (secretName && value !== undefined) {
-          stored.push(
-            await this.secrets.put(tx, {
+    return orNameTaken(
+      this.database.withTenant(
+        { organizationId, userId: actor.userId },
+        async (tx): Promise<DatasourceOutcome> => {
+          const [row] = await tx
+            .insert(integrations)
+            .values({
               organizationId,
-              integrationId: row.id,
-              name: secretName,
-              value,
-              source: 'provided',
+              kind: body.kind,
+              name: body.name,
+              config: { ...config },
               createdBy: actor.userId,
-            }),
-          );
-        }
-        await this.audit.record(tx, {
-          organizationId,
-          actor,
-          action: 'datasource.created',
-          target: { type: 'integration', id: row.id },
-          metadata: { datasource: row.name, kind: row.kind, url: body.url, auth: body.auth },
-        });
-        return { status: 'saved', datasource: toDatasource(row, stored) };
-      },
+            })
+            .returning();
+          if (!row) throw new Error('Integration insert returned no row');
+          const secretName = secretNameOf(body.auth);
+          const value = body.auth === 'basic' ? body.password : body.token;
+          const stored: IntegrationSecret[] = [];
+          if (secretName && value !== undefined) {
+            stored.push(
+              await this.secrets.put(tx, {
+                organizationId,
+                integrationId: row.id,
+                name: secretName,
+                value,
+                source: 'provided',
+                createdBy: actor.userId,
+              }),
+            );
+          }
+          await this.audit.record(tx, {
+            organizationId,
+            actor,
+            action: 'datasource.created',
+            target: { type: 'integration', id: row.id },
+            metadata: { datasource: row.name, kind: row.kind, url: body.url, auth: body.auth },
+          });
+          return { status: 'saved', datasource: toDatasource(row, stored) };
+        },
+      ),
     );
   }
 
@@ -188,86 +205,90 @@ export class DatasourcesService {
       const problem = this.urlProblem(body.url);
       if (problem) return { status: 'invalid', path: 'url', message: problem };
     }
-    return this.database.withTenant(
-      { organizationId, userId: actor.userId },
-      async (tx): Promise<DatasourceOutcome> => {
-        const row = await findRow(tx, organizationId, datasourceId, true);
-        if (!row) return { status: 'not_found' };
-        const current = readConfig(row);
-        const auth = body.auth ?? current.auth;
-        const next: DatasourceConfig = {
-          url: body.url ?? current.url,
-          auth,
-          username: auth === 'basic' ? (body.username ?? current.username) : null,
-          traceUrlTemplate:
-            body.traceUrlTemplate !== undefined ? body.traceUrlTemplate : current.traceUrlTemplate,
-        };
-        if (next.traceUrlTemplate && row.kind !== 'tempo') {
-          return {
-            status: 'invalid',
-            path: 'traceUrlTemplate',
-            message: 'only a Tempo datasource has one',
+    return orNameTaken(
+      this.database.withTenant(
+        { organizationId, userId: actor.userId },
+        async (tx): Promise<DatasourceOutcome> => {
+          const row = await findRow(tx, organizationId, datasourceId, true);
+          if (!row) return { status: 'not_found' };
+          const current = readConfig(row);
+          const auth = body.auth ?? current.auth;
+          const next: DatasourceConfig = {
+            url: body.url ?? current.url,
+            auth,
+            username: auth === 'basic' ? (body.username ?? current.username) : null,
+            traceUrlTemplate:
+              body.traceUrlTemplate !== undefined
+                ? body.traceUrlTemplate
+                : current.traceUrlTemplate,
           };
-        }
-        const stored = (await this.secrets.metadataOf(tx, [row.id])).get(row.id) ?? [];
-        const hasActive = (name: string) =>
-          stored.some((secret) => secret.name === name && secret.status === 'active');
-        const sent = { password: body.password !== undefined, token: body.token !== undefined };
-        const sameAuth = auth === current.auth;
-        const invalid = credentialProblem(
-          auth,
-          {
-            username: Boolean(next.username),
-            password: sent.password || (sameAuth && hasActive(DATASOURCE_PASSWORD_SECRET)),
-            token: sent.token || (sameAuth && hasActive(DATASOURCE_TOKEN_SECRET)),
-          },
-          sent,
-        );
-        if (invalid) return invalid;
+          if (next.traceUrlTemplate && row.kind !== 'tempo') {
+            return {
+              status: 'invalid',
+              path: 'traceUrlTemplate',
+              message: 'only a Tempo datasource has one',
+            };
+          }
+          const stored = (await this.secrets.metadataOf(tx, [row.id])).get(row.id) ?? [];
+          const hasActive = (name: string) =>
+            stored.some((secret) => secret.name === name && secret.status === 'active');
+          const sent = { password: body.password !== undefined, token: body.token !== undefined };
+          const sameAuth = auth === current.auth;
+          const invalid = credentialProblem(
+            auth,
+            {
+              username: Boolean(next.username),
+              password: sent.password || (sameAuth && hasActive(DATASOURCE_PASSWORD_SECRET)),
+              token: sent.token || (sameAuth && hasActive(DATASOURCE_TOKEN_SECRET)),
+            },
+            sent,
+          );
+          if (invalid) return invalid;
 
-        await tx
-          .update(integrations)
-          .set({
-            config: { ...row.config, ...next },
-            ...(body.name !== undefined ? { name: body.name } : {}),
-            ...(body.status !== undefined ? { status: body.status } : {}),
-          })
-          .where(eq(integrations.id, row.id));
-        const secretName = secretNameOf(auth);
-        const value = auth === 'basic' ? body.password : body.token;
-        if (secretName && value !== undefined) {
-          await this.secrets.put(tx, {
+          await tx
+            .update(integrations)
+            .set({
+              config: { ...row.config, ...next },
+              ...(body.name !== undefined ? { name: body.name } : {}),
+              ...(body.status !== undefined ? { status: body.status } : {}),
+            })
+            .where(eq(integrations.id, row.id));
+          const secretName = secretNameOf(auth);
+          const value = auth === 'basic' ? body.password : body.token;
+          if (secretName && value !== undefined) {
+            await this.secrets.put(tx, {
+              organizationId,
+              integrationId: row.id,
+              name: secretName,
+              value,
+              source: 'provided',
+              createdBy: actor.userId,
+            });
+          }
+          await this.secrets.revokeActive(
+            tx,
+            row.id,
+            [DATASOURCE_PASSWORD_SECRET, DATASOURCE_TOKEN_SECRET].filter((n) => n !== secretName),
+          );
+          await this.audit.record(tx, {
             organizationId,
-            integrationId: row.id,
-            name: secretName,
-            value,
-            source: 'provided',
-            createdBy: actor.userId,
+            actor,
+            action: 'datasource.updated',
+            target: { type: 'integration', id: row.id },
+            metadata: {
+              datasource: body.name ?? row.name,
+              kind: row.kind,
+              // Which fields changed; a credential's value never goes in the audit trail.
+              changes: Object.keys(body).map((key) =>
+                key === 'password' || key === 'token' ? 'credential' : key,
+              ),
+            },
           });
-        }
-        await this.secrets.revokeActive(
-          tx,
-          row.id,
-          [DATASOURCE_PASSWORD_SECRET, DATASOURCE_TOKEN_SECRET].filter((n) => n !== secretName),
-        );
-        await this.audit.record(tx, {
-          organizationId,
-          actor,
-          action: 'datasource.updated',
-          target: { type: 'integration', id: row.id },
-          metadata: {
-            datasource: body.name ?? row.name,
-            kind: row.kind,
-            // Which fields changed; a credential's value never goes in the audit trail.
-            changes: Object.keys(body).map((key) =>
-              key === 'password' || key === 'token' ? 'credential' : key,
-            ),
-          },
-        });
-        const [updated] = await tx.select().from(integrations).where(eq(integrations.id, row.id));
-        const secrets = await this.secrets.metadataOf(tx, [row.id]);
-        return { status: 'saved', datasource: toDatasource(updated!, secrets.get(row.id) ?? []) };
-      },
+          const [updated] = await tx.select().from(integrations).where(eq(integrations.id, row.id));
+          const secrets = await this.secrets.metadataOf(tx, [row.id]);
+          return { status: 'saved', datasource: toDatasource(updated!, secrets.get(row.id) ?? []) };
+        },
+      ),
     );
   }
 

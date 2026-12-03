@@ -123,6 +123,6 @@ Content-Type: application/json
 GET {{baseUrl}}/organizations/{{orgId}}/audit-logs?limit=20
 Authorization: Bearer {{accessToken}}
 
-### Trang tiếp theo (cũ hơn): cursor lấy từ nextCursor của request trên (null là hết)
+### Trang tiếp theo (cũ hơn): cursor lấy từ nextCursor của request trên (null là hết trang: khi đó request này trả 400 BAD_REQUEST vì cursor không hợp lệ)
 GET {{baseUrl}}/organizations/{{orgId}}/audit-logs?limit=20&cursor={{audit.response.body.$.data.nextCursor}}
 Authorization: Bearer {{accessToken}}

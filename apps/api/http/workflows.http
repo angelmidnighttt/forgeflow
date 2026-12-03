@@ -1,0 +1,114 @@
+# Gọi thử các endpoint workflow run bằng REST Client (humao.rest-client): danh sách, xem một run
+# (các bước, tín hiệu, diễn biến), huỷ, chạy lại, gửi tín hiệu.
+# Bấm "Send Request" phía trên mỗi request; lần đầu chạy từ trên xuống.
+#
+# Trước tiên: đăng nhập bằng auth.http, rồi chạy "Lấy access token" bên dưới. Cần một org mà
+# bạn là owner hoặc admin (workflows.read / workflows.manage); member, viewer → 403.
+#
+# Run được tạo khi có việc nền nhiều bước, hiện có một loại: `incident-investigation` (thu thập
+# bằng chứng), id `investigation:<id lần thu thập>`. Để có run: mở incident (incidents.http) hoặc
+# "Thu thập lại" (telemetry.http). Run chạy trong process workflow-worker: `npm run dev` đã khởi
+# động nó (dòng log "workflow"); thiếu nó thì run nằm ở "pending" tới khi có worker nhận.
+#
+# Huỷ / tín hiệu chỉ áp dụng cho run CHƯA xong. Run thu thập bằng chứng thường xong trong vài
+# giây; run của incident mở từ alert đợi 30 giây trước khi chạy, đủ để thử huỷ / gửi tín hiệu.
+#
+# Dữ liệu bí mật trong đầu vào, kết quả bước và nội dung tín hiệu (password, token, api_key…, chuỗi
+# giống token) được che thành "[REDACTED]" trong mọi response.
+
+@baseUrl = http://localhost:4000/api/v1
+@accessToken = {{refresh.response.body.$.data.accessToken}}
+@orgId = {{orgs.response.body.$.data[0].id}}
+
+# Run đầu tiên (mới nhất) trong danh sách; đổi chỉ số, hoặc dán id (vd. investigation:<uuid>).
+@runId = {{runs.response.body.$.data.runs[0].id}}
+
+
+### Lấy access token từ refresh cookie (chạy lại khi token hết hạn sau 15 phút)
+# @name refresh
+POST {{baseUrl}}/auth/refresh
+
+### Các org của bạn (org đầu tiên được dùng bên dưới)
+# @name orgs
+GET {{baseUrl}}/organizations
+Authorization: Bearer {{accessToken}}
+
+
+### ───────────────────────── Danh sách ─────────────────────────
+# Mới nhất trước, 25 mỗi trang (limit 1–100). `counts` đếm số run theo trạng thái của cả org
+# (không theo bộ lọc), dùng cho các nút lọc trên trang Workflow.
+
+### Mọi run của org
+# @name runs
+GET {{baseUrl}}/organizations/{{orgId}}/workflows/runs
+Authorization: Bearer {{accessToken}}
+
+### Lọc theo trạng thái và loại workflow
+# status: pending | running | sleeping | waiting | completed | failed | cancelled
+GET {{baseUrl}}/organizations/{{orgId}}/workflows/runs?status=completed&workflow=incident-investigation&limit=10
+Authorization: Bearer {{accessToken}}
+
+### Trang tiếp theo: cursor lấy từ nextCursor của request "Mọi run" (null là hết trang: khi đó request này trả 400 BAD_REQUEST vì cursor không hợp lệ)
+GET {{baseUrl}}/organizations/{{orgId}}/workflows/runs?cursor={{runs.response.body.$.data.nextCursor}}
+Authorization: Bearer {{accessToken}}
+
+### Trạng thái không có / cursor hỏng → 400 VALIDATION_FAILED
+GET {{baseUrl}}/organizations/{{orgId}}/workflows/runs?status=xong&cursor=hong
+Authorization: Bearer {{accessToken}}
+
+
+### ───────────────────────── Một run ─────────────────────────
+
+### Xem run: đầu vào, kết quả, lỗi, các bước (khoá, loại, trạng thái, số lần thử, kết quả đã
+# che bí mật), tín hiệu đã gửi, 200 sự kiện gần nhất. Run của org khác / không có → 404
+GET {{baseUrl}}/organizations/{{orgId}}/workflows/runs/{{runId}}
+Authorization: Bearer {{accessToken}}
+
+### Run không tồn tại → 404 NOT_FOUND
+GET {{baseUrl}}/organizations/{{orgId}}/workflows/runs/investigation:khong-co
+Authorization: Bearer {{accessToken}}
+
+
+### ───────────────────────── Điều khiển ─────────────────────────
+# Mọi thao tác thành công trả 204 (không có body) và được ghi vào nhật ký hoạt động; các lần bị
+# từ chối (409) thì không.
+
+### Gửi tín hiệu bằng tay → 204 (như code thường gửi). Run đang chờ tín hiệu tên đó sẽ nhận nó;
+# chưa chờ thì tín hiệu được giữ cho lần chờ sau. Tên: chữ thường, số, . _ -, bắt đầu bằng chữ.
+# Run đã xong → 409 CONFLICT
+POST {{baseUrl}}/organizations/{{orgId}}/workflows/runs/{{runId}}/signals
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "name": "approve",
+  "payload": { "approved": true, "by": "REST Client", "token": "bi-mat-se-bi-che" }
+}
+
+### Tên tín hiệu sai dạng → 400 VALIDATION_FAILED
+POST {{baseUrl}}/organizations/{{orgId}}/workflows/runs/{{runId}}/signals
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "name": "Approve!"
+}
+
+### Huỷ run → 204. Có hiệu lực ở ranh giới bước kế tiếp (bước đang chạy chạy xong trước). Run
+# đang chờ (chờ chạy, chờ giờ, chờ tín hiệu) được đánh thức ngay để nhận lệnh huỷ, nên thường
+# dừng sau chưa tới một giây. Gửi lại khi run chưa kịp dừng → 204; đã dừng / đã xong → 409
+# CONFLICT. "reason" không bắt buộc (≤ 500 ký tự); xem lại ở lỗi của run: { type: "cancelled",
+# reason }. Run thu thập bằng chứng bị huỷ thì lần thu thập đó chuyển "failed" ("Gathering the
+# evidence was cancelled.") và có thể thu thập lại.
+POST {{baseUrl}}/organizations/{{orgId}}/workflows/runs/{{runId}}/cancel
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "reason": "Thử huỷ từ REST Client"
+}
+
+### Chạy lại run LỖI → 204: các bước đã xong giữ kết quả, chỉ bước lỗi chạy lại.
+# Run không ở trạng thái failed → 409 CONFLICT; đang có run khác cùng khoá chạy → 409.
+POST {{baseUrl}}/organizations/{{orgId}}/workflows/runs/{{runId}}/retry
+Authorization: Bearer {{accessToken}}

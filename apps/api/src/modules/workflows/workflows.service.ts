@@ -134,8 +134,19 @@ export class WorkflowsService {
         .from(wfSignals)
         .where(eq(wfSignals.runId, runId))
         .orderBy(asc(wfSignals.id));
+      const summary = toRun(run);
+      // The engine keeps why a run was cancelled on its cancel_requested event, not in the run's
+      // error ({ type: 'cancelled', reason: null }): show it there, where the page looks.
+      const reason = events.find((e) => e.type === 'cancel_requested')?.data?.reason;
+      if (
+        summary.status === 'cancelled' &&
+        summary.error?.reason == null &&
+        typeof reason === 'string'
+      ) {
+        summary.error = { ...summary.error, type: 'cancelled', reason };
+      }
       return {
-        ...toRun(run),
+        ...summary,
         input: redactForDisplay(run.input).value,
         output: redactForDisplay(run.output).value,
         steps: steps.map((s) => {

@@ -10,7 +10,9 @@
     "start": "node --enable-source-maps dist/main.js",
     "secrets:rewrap": "node dist/scripts/rewrap-secrets.js",
     "dev:worker": "node --watch --enable-source-maps dist/worker.js",
-    "worker": "node --enable-source-maps dist/worker.js"
+    "worker": "node --enable-source-maps dist/worker.js",
+    "dev:workflow-worker": "node --watch --enable-source-maps dist/workflow-worker.js",
+    "workflow-worker": "node --enable-source-maps dist/workflow-worker.js"
   },
   "dependencies": {
     "@forgeflow/config": "*",

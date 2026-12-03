@@ -39,9 +39,12 @@ import {
   ruleNotFound,
   unknownTarget,
 } from '../../common/utils/incident-errors.util.js';
+import { nameTaken } from '../../common/utils/project-errors.util.js';
 import { AlertIntegrationsService } from './alert-integrations.service.js';
 import { AlertRulesService } from './alert-rules.service.js';
 import { AlertsService } from './alerts.service.js';
+
+const INTEGRATION_NAME_TAKEN = 'This organization already has an integration with this name.';
 
 function ruleOrThrow(outcome: AlertRuleOutcome): AlertRule {
   switch (outcome.status) {
@@ -83,7 +86,9 @@ export class AlertingController {
     @Body(new ZodValidationPipe(createAlertIntegrationRequestSchema))
     body: CreateAlertIntegrationRequest,
   ): Promise<CreatedAlertIntegration> {
-    return this.sources.create(actor, membership.organizationId, body);
+    const created = await this.sources.create(actor, membership.organizationId, body);
+    if (created === 'name_taken') throw nameTaken(INTEGRATION_NAME_TAKEN);
+    return created;
   }
 
   @Get('rules')

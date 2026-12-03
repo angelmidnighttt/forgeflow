@@ -1,0 +1,220 @@
+# Gọi thử các endpoint incident bằng REST Client (humao.rest-client): danh sách, mở tay, xem,
+# đổi trạng thái / mức độ / người phụ trách, ghi chú và luồng sự kiện trực tiếp (SSE).
+# Bấm "Send Request" phía trên mỗi request; lần đầu chạy từ trên xuống.
+#
+# Trước tiên: đăng nhập bằng auth.http, rồi chạy "Lấy access token" bên dưới. Cần một org có
+# project (projects.http). Org đầu tiên và project đầu tiên của nó được dùng.
+#
+# Quyền: xem (incidents.read) mọi vai trò; mở / sửa / ghi chú (incidents.manage) owner, admin,
+# member → viewer nhận 403 ROLE_NOT_ALLOWED.
+#
+# Incident mở từ alert: xem alerting.http. Bằng chứng (metric, log, trace) của incident:
+# telemetry.http, phần "Bằng chứng".
+
+@baseUrl = http://localhost:4000/api/v1
+@accessToken = {{refresh.response.body.$.data.accessToken}}
+@orgId = {{orgs.response.body.$.data[0].id}}
+@projectId = {{projects.response.body.$.data[0].id}}
+@productionId = {{projects.response.body.$.data[0].environments[2].id}}
+@userId = {{me.response.body.$.data.id}}
+
+# Incident vừa mở tay, và số version hiện tại của nó (mỗi lần sửa tăng 1).
+@incidentId = {{createIncident.response.body.$.data.id}}
+@version = {{incident.response.body.$.data.version}}
+
+
+### Lấy access token từ refresh cookie (chạy lại khi token hết hạn sau 15 phút)
+# @name refresh
+POST {{baseUrl}}/auth/refresh
+
+### Người dùng hiện tại (id dùng để giao incident)
+# @name me
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{accessToken}}
+
+### Các org của bạn (org đầu tiên được dùng bên dưới)
+# @name orgs
+GET {{baseUrl}}/organizations
+Authorization: Bearer {{accessToken}}
+
+### Các project của org (project đầu tiên và environment production của nó được dùng)
+# @name projects
+GET {{baseUrl}}/organizations/{{orgId}}/projects
+Authorization: Bearer {{accessToken}}
+
+
+### ───────────────────────── Mở incident tay ─────────────────────────
+
+### Mở incident → 201 (status open, source manual, version 1). Ngay khi mở: các deploy trong 60
+# phút trước được ghi vào diễn biến, và ForgeFlow bắt đầu thu thập bằng chứng.
+# severity: critical | high | medium | low. environmentId không bắt buộc (null).
+# @name createIncident
+POST {{baseUrl}}/organizations/{{orgId}}/incidents
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "title": "Thanh toán chậm ở production",
+  "description": "Khách báo bấm thanh toán phải đợi hơn 10 giây.",
+  "severity": "high",
+  "projectId": "{{projectId}}",
+  "environmentId": "{{productionId}}"
+}
+
+### Project của org khác / không tồn tại → 400 VALIDATION_FAILED (path projectId)
+POST {{baseUrl}}/organizations/{{orgId}}/incidents
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "title": "Sai project",
+  "severity": "low",
+  "projectId": "00000000-0000-4000-8000-000000000000"
+}
+
+
+### ───────────────────────── Danh sách ─────────────────────────
+# Mới nhất trước, 30 mỗi trang (limit 1–100).
+
+### Incident đang mở (chưa resolved) — như mặc định của trang Incident
+# @name incidents
+GET {{baseUrl}}/organizations/{{orgId}}/incidents?active=true
+Authorization: Bearer {{accessToken}}
+
+### Lọc theo trạng thái, mức độ, project
+# status: open | investigating | mitigating | resolved
+GET {{baseUrl}}/organizations/{{orgId}}/incidents?status=open&severity=high&projectId={{projectId}}
+Authorization: Bearer {{accessToken}}
+
+### Trang tiếp theo: cursor lấy từ nextCursor của request "Incident đang mở" (null là hết trang: khi đó request này trả 400 BAD_REQUEST vì cursor không hợp lệ)
+GET {{baseUrl}}/organizations/{{orgId}}/incidents?active=true&cursor={{incidents.response.body.$.data.nextCursor}}
+Authorization: Bearer {{accessToken}}
+
+### Giá trị lọc sai → 400 VALIDATION_FAILED
+GET {{baseUrl}}/organizations/{{orgId}}/incidents?severity=cao
+Authorization: Bearer {{accessToken}}
+
+
+### ───────────────────────── Xem và xử lý một incident ─────────────────────────
+# Mọi thay đổi gửi kèm "version" đang thấy: ai đó sửa trước bạn → 409 VERSION_CONFLICT, tải
+# lại rồi thử lại. Chạy "Xem incident" trước mỗi lần sửa để @version là số mới nhất.
+
+### Xem incident: alert, diễn biến (timeline), email đã gửi, version
+# @name incident
+GET {{baseUrl}}/organizations/{{orgId}}/incidents/{{incidentId}}
+Authorization: Bearer {{accessToken}}
+
+### Nhận xử lý: open → investigating (ghi người nhận và lúc nhận) → 200, version + 1
+PATCH {{baseUrl}}/organizations/{{orgId}}/incidents/{{incidentId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "version": {{version}},
+  "status": "investigating"
+}
+
+### Gửi lại request trên KHÔNG chạy "Xem incident" trước → version cũ → 409 VERSION_CONFLICT
+PATCH {{baseUrl}}/organizations/{{orgId}}/incidents/{{incidentId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "version": 1,
+  "status": "mitigating"
+}
+
+### Đổi mức độ và giao cho bạn (chạy "Xem incident" trước) → 200; diễn biến ghi cả hai
+PATCH {{baseUrl}}/organizations/{{orgId}}/incidents/{{incidentId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "version": {{version}},
+  "severity": "critical",
+  "assigneeId": "{{userId}}"
+}
+
+### Đang khắc phục: investigating → mitigating
+PATCH {{baseUrl}}/organizations/{{orgId}}/incidents/{{incidentId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "version": {{version}},
+  "status": "mitigating"
+}
+
+### Đánh dấu đã xử lý → 200. Incident từ alert mà alert vẫn đang bắn → 409 ALERTS_STILL_FIRING;
+# gửi thêm "confirm": true để vẫn đánh dấu (diễn biến ghi "dù alert vẫn đang bắn").
+PATCH {{baseUrl}}/organizations/{{orgId}}/incidents/{{incidentId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "version": {{version}},
+  "status": "resolved",
+  "confirm": true
+}
+
+### Đã xử lý rồi chuyển lại investigating → 409 INVALID_TRANSITION (không mở lại được; alert bắn
+# lần sau sẽ mở incident mới)
+PATCH {{baseUrl}}/organizations/{{orgId}}/incidents/{{incidentId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "version": {{version}},
+  "status": "investigating"
+}
+
+### Không đổi gì (chỉ có version) → 400 VALIDATION_FAILED
+PATCH {{baseUrl}}/organizations/{{orgId}}/incidents/{{incidentId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "version": {{version}}
+}
+
+### Giao cho người không phải thành viên → 400 VALIDATION_FAILED (path assigneeId)
+PATCH {{baseUrl}}/organizations/{{orgId}}/incidents/{{incidentId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "version": {{version}},
+  "assigneeId": "00000000-0000-4000-8000-000000000000"
+}
+
+### Thêm ghi chú → 201; hiện trong diễn biến với tên bạn (1–5000 ký tự)
+POST {{baseUrl}}/organizations/{{orgId}}/incidents/{{incidentId}}/notes
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "body": "Đã xem log: pool kết nối DB đầy lúc 10:02, đã tăng max lên 40."
+}
+
+### Incident không có trong org → 404
+GET {{baseUrl}}/organizations/{{orgId}}/incidents/00000000-0000-4000-8000-000000000000
+Authorization: Bearer {{accessToken}}
+
+
+### ───────────────────────── Luồng trực tiếp (SSE) ─────────────────────────
+# Trang Incident nghe luồng này để tự cập nhật. Mỗi khi incident của org được mở / đổi, server
+# gửi `event: incident` + data JSON; `: ping` giữ kết nối. Luồng kết thúc bằng `event: expired`
+# khi access token hết hạn (15 phút): kết nối lại bằng token mới.
+#
+# REST Client chờ response kết thúc nên sẽ treo tới khi token hết hạn. Xem trực tiếp bằng curl
+# trong Git Bash (dán access token từ request "Lấy access token"):
+#
+#   curl -N -H "Authorization: Bearer <access token>" \
+#     http://localhost:4000/api/v1/organizations/<orgId>/stream
+#
+# rồi mở / sửa một incident ở request khác: dòng `event: incident` hiện ra ngay.
+
+### Mở luồng (REST Client sẽ chờ; bấm Cancel để dừng)
+GET {{baseUrl}}/organizations/{{orgId}}/stream
+Authorization: Bearer {{accessToken}}
+Accept: text/event-stream

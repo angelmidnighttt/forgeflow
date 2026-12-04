@@ -1,8 +1,6 @@
-import { lookup as dnsLookup } from 'node:dns';
-import type { LookupFunction } from 'node:net';
 import { Inject, Injectable, type OnApplicationShutdown } from '@nestjs/common';
 import type { TelemetryFailure } from '@forgeflow/contracts';
-import { Agent, errors, request } from 'undici';
+import { Agent, request } from 'undici';
 import {
   API_ENV,
   CLOCK,
@@ -17,6 +15,7 @@ import {
 import type { Clock } from '../../common/types/clock.types.js';
 import type { DatasourceConnection } from '../../common/types/telemetry.types.js';
 import { ipLiteralOf, type AddressPolicy } from '../../common/utils/address-policy.util.js';
+import { connectFailure, guardedLookup } from '../../common/utils/guarded-http.util.js';
 import { redactSecrets } from '../../common/utils/telemetry-redaction.util.js';
 import type { ApiEnv } from '../../config/env.js';
 
@@ -30,14 +29,6 @@ export class TelemetryRequestError extends Error {
   ) {
     super(message);
     this.name = 'TelemetryRequestError';
-  }
-}
-
-/** A refused address, from the guarded DNS lookup (undici hands it back as the connect error). */
-class BlockedAddressError extends Error {
-  readonly code = 'FORGEFLOW_BLOCKED_ADDRESS';
-  constructor(hostname: string) {
-    super(`${hostname} resolves to a private or reserved address`);
   }
 }
 
@@ -203,27 +194,6 @@ export class TelemetryHttpService implements OnApplicationShutdown {
   }
 }
 
-/**
- * A DNS lookup for net.connect that refuses a host if any of its addresses is not allowed (all
- * of them, not only the first: the connection may try the others).
- */
-function guardedLookup(policy: AddressPolicy): LookupFunction {
-  return (hostname, options, callback) => {
-    dnsLookup(hostname, { ...options, all: true }, (error, addresses) => {
-      if (error) {
-        callback(error, '', 0);
-        return;
-      }
-      if (addresses.length === 0 || addresses.some((a) => !policy(a.address))) {
-        callback(new BlockedAddressError(hostname), '', 0);
-        return;
-      }
-      if (options.all) callback(null, addresses);
-      else callback(null, addresses[0]!.address, addresses[0]!.family);
-    });
-  };
-}
-
 /** The body as text, refusing to read past `max` bytes. */
 async function readCapped(body: AsyncIterable<Buffer> & { destroy(): void }, max: number) {
   const chunks: Buffer[] = [];
@@ -262,48 +232,6 @@ function statusMessage(status: number, text: string): string {
 /** What went wrong before an answer came, in words for the user. */
 function describeConnectError(error: unknown): TelemetryRequestError {
   if (error instanceof TelemetryRequestError) return error;
-  const causes: unknown[] = [];
-  for (let e: unknown = error; e && causes.length < 5; e = (e as { cause?: unknown }).cause) {
-    causes.push(e);
-    if (e instanceof AggregateError) causes.push(...e.errors);
-  }
-  if (causes.some((e) => e instanceof BlockedAddressError)) {
-    return new TelemetryRequestError(
-      'blocked_address',
-      'The host resolves to a private or reserved address: ForgeFlow only connects to public ones.',
-    );
-  }
-  const timedOut = causes.some(
-    (e) =>
-      e instanceof errors.ConnectTimeoutError ||
-      e instanceof errors.HeadersTimeoutError ||
-      e instanceof errors.BodyTimeoutError ||
-      (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError')),
-  );
-  if (timedOut) {
-    return new TelemetryRequestError(
-      'timeout',
-      `No answer within ${TELEMETRY_TIMEOUT_MS / 1000} seconds.`,
-    );
-  }
-  const code = causes
-    .map((e) => (e as { code?: unknown }).code)
-    .find((c): c is string => typeof c === 'string');
-  const words: Record<string, string> = {
-    ENOTFOUND: 'The host name does not resolve.',
-    EAI_AGAIN: 'The host name could not be resolved (DNS failure).',
-    ECONNREFUSED: 'The connection was refused.',
-    ECONNRESET: 'The connection was reset.',
-    EHOSTUNREACH: 'The host is unreachable.',
-    ENETUNREACH: 'The network is unreachable.',
-    CERT_HAS_EXPIRED: 'Its TLS certificate has expired.',
-    DEPTH_ZERO_SELF_SIGNED_CERT: 'Its TLS certificate is self-signed.',
-    SELF_SIGNED_CERT_IN_CHAIN: 'Its TLS certificate is not trusted (self-signed chain).',
-    ERR_TLS_CERT_ALTNAME_INVALID: 'Its TLS certificate is not for this host name.',
-    UNABLE_TO_VERIFY_LEAF_SIGNATURE: 'Its TLS certificate could not be verified.',
-  };
-  return new TelemetryRequestError(
-    'unreachable',
-    (code && words[code]) ?? `The request failed${code ? ` (${code})` : ''}.`,
-  );
+  const failure = connectFailure(error, TELEMETRY_TIMEOUT_MS);
+  return new TelemetryRequestError(failure.reason, failure.message);
 }

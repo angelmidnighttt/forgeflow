@@ -27,10 +27,12 @@ export class NetworkError extends Error {
 }
 
 export interface ApiRequestOptions {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   /** Sent as `Authorization: Bearer <token>`. */
   accessToken?: string;
+  /** More headers, such as Idempotency-Key. */
+  headers?: Record<string, string>;
 }
 
 /**
@@ -48,6 +50,7 @@ export async function apiRequest(path: string, options: ApiRequestOptions = {}):
         Accept: 'application/json',
         ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
         ...(options.accessToken ? { Authorization: `Bearer ${options.accessToken}` } : {}),
+        ...options.headers,
       },
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       credentials: 'same-origin',

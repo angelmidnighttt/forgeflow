@@ -27,6 +27,7 @@
     "db:migrate": "npm run migrate -w @forgeflow/database",
     "db:reset": "npm run reset -w @forgeflow/database",
     "db:seed": "npm run seed -w @forgeflow/database",
+    "kill-switch": "npm run kill-switch -w @forgeflow/database --",
     "secrets:rewrap": "npm run secrets:rewrap -w @forgeflow/api",
     "github:app": "node scripts/github-app-setup.mjs",
     "github:replay": "node scripts/github-webhook-replay.mjs",

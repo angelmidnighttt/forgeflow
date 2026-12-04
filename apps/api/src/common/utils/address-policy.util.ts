@@ -103,6 +103,9 @@ export function isPublicAddress(address: string): boolean {
 /** Decides which resolved addresses may be connected to (tests swap in one that allows loopback). */
 export type AddressPolicy = (address: string) => boolean;
 
+/** ALLOW_PRIVATE_ADDRESSES: everything, a machine's own network included (never production). */
+export const anyAddress: AddressPolicy = () => true;
+
 /** The host of a URL as an IP address, if it is one (URL keeps IPv6 hosts in brackets). */
 export function ipLiteralOf(hostname: string): string | undefined {
   const bare =

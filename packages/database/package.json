@@ -15,7 +15,8 @@
     "generate": "drizzle-kit generate",
     "migrate": "node dist/scripts/migrate.js",
     "reset": "node dist/scripts/reset.js",
-    "seed": "node dist/scripts/seed.js"
+    "seed": "node dist/scripts/seed.js",
+    "kill-switch": "node dist/scripts/kill-switch.js"
   },
   "dependencies": {
     "@forgeflow/config": "*",

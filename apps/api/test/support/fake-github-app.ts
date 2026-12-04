@@ -15,6 +15,9 @@ import {
   GITHUB_APP_PUBLIC_KEY,
 } from './github-app.js';
 
+/** A run as the fake keeps it: with the fields of the workflow-runs API it uses. */
+type DispatchedRun = GithubWorkflowRun & { display_title?: string; path?: string };
+
 interface FakeInstallation {
   account: { login: string; type: string };
   repositories: GithubRepository[];
@@ -32,9 +35,22 @@ export class FakeGithubApp {
     string,
     Array<{ deployment: GithubDeployment; statuses: GithubDeploymentStatus[] }>
   >();
-  readonly runs = new Map<string, GithubWorkflowRun[]>();
+  readonly runs = new Map<string, DispatchedRun[]>();
   /** "METHOD path" of every request, for assertions. */
   readonly requests: string[] = [];
+  /** workflow_dispatch requests received, in order. */
+  readonly dispatches: Array<{
+    repository: string;
+    workflow: string;
+    ref: string;
+    inputs: Record<string, string>;
+  }> = [];
+  /**
+   * How workflow_dispatch is answered: 200 with the run GitHub made (today's GitHub), 204
+   * without it (an older GitHub Enterprise Server), or an error status.
+   */
+  dispatchAnswer: 'run' | 'no_content' | number = 'run';
+  private nextRunId = 9_000_000 + Math.floor(Math.random() * 1_000_000);
 
   private readonly codes = new Map<string, number[]>();
   private readonly userTokens = new Map<string, number[]>();
@@ -63,6 +79,19 @@ export class FakeGithubApp {
    * The user finishes installing on GitHub: returns the `code` GitHub puts on the redirect to the
    * setup URL, for a user who can access `installationIds`.
    */
+  /** A dispatched run moves on: in progress, or completed with a conclusion. */
+  finishRun(runId: number, conclusion: 'success' | 'failure' | null): void {
+    for (const list of this.runs.values()) {
+      const run = list.find((r) => r.id === runId);
+      if (!run) continue;
+      run.status = conclusion === null ? 'in_progress' : 'completed';
+      run.conclusion = conclusion;
+      run.updated_at = new Date().toISOString();
+      return;
+    }
+    throw new Error(`No run ${runId}`);
+  }
+
   authorize(installationIds: number[]): string {
     const code = randomBytes(10).toString('hex');
     this.codes.set(code, installationIds);
@@ -151,6 +180,66 @@ export class FakeGithubApp {
     const runs = /^\/repos\/([^/]+\/[^/]+)\/actions\/runs$/.exec(path);
     if (req.method === 'GET' && runs) {
       const list = this.runs.get(runs[1] ?? '') ?? [];
+      return send(res, 200, { total_count: list.length, workflow_runs: list });
+    }
+    const run = /^\/repos\/([^/]+\/[^/]+)\/actions\/runs\/(\d+)$/.exec(path);
+    if (req.method === 'GET' && run) {
+      const found = (this.runs.get(run[1] ?? '') ?? []).find((r) => r.id === Number(run[2]));
+      return found ? send(res, 200, found) : send(res, 404, { message: 'Not Found' });
+    }
+    const dispatch = /^\/repos\/([^/]+\/[^/]+)\/actions\/workflows\/([^/]+)\/dispatches$/.exec(
+      path,
+    );
+    if (req.method === 'POST' && dispatch) {
+      const repository = dispatch[1] ?? '';
+      const workflow = decodeURIComponent(dispatch[2] ?? '');
+      if (!installation?.repositories.some((r) => r.full_name === repository)) {
+        return send(res, 404, { message: 'Not Found' });
+      }
+      if (typeof this.dispatchAnswer === 'number') {
+        return send(res, this.dispatchAnswer, { message: 'Dispatch refused by the fake' });
+      }
+      const body = JSON.parse(await readBody(req)) as {
+        ref: string;
+        inputs?: Record<string, string>;
+      };
+      const inputs = body.inputs ?? {};
+      this.dispatches.push({ repository, workflow, ref: body.ref, inputs });
+      const id = this.nextRunId++;
+      const now = new Date().toISOString();
+      const created: DispatchedRun = {
+        id,
+        name: workflow,
+        // A workflow whose run-name holds its inputs (`run-name: Rollback ${{ inputs.key }}`).
+        display_title: `Rollback ${Object.values(inputs).join(' ')}`.trim(),
+        path: `.github/workflows/${workflow}`,
+        head_branch: body.ref,
+        head_sha: 'f'.repeat(40),
+        status: 'queued',
+        conclusion: null,
+        event: 'workflow_dispatch',
+        html_url: `https://github.com/${repository}/actions/runs/${id}`,
+        created_at: now,
+        updated_at: now,
+      };
+      this.runs.set(repository, [created, ...(this.runs.get(repository) ?? [])]);
+      if (this.dispatchAnswer === 'no_content') {
+        res.writeHead(204);
+        return void res.end();
+      }
+      return send(res, 200, {
+        workflow_run_id: id,
+        run_url: `${this.url}/repos/${repository}/actions/runs/${id}`,
+        html_url: created.html_url,
+      });
+    }
+    const workflowRuns = /^\/repos\/([^/]+\/[^/]+)\/actions\/workflows\/([^/]+)\/runs$/.exec(path);
+    if (req.method === 'GET' && workflowRuns) {
+      const workflow = decodeURIComponent(workflowRuns[2] ?? '');
+      const event = url.searchParams.get('event');
+      const list = (this.runs.get(workflowRuns[1] ?? '') ?? []).filter(
+        (r) => r.path === `.github/workflows/${workflow}` && (!event || r.event === event),
+      );
       return send(res, 200, { total_count: list.length, workflow_runs: list });
     }
     return send(res, 404, { message: 'Not Found' });

@@ -389,6 +389,80 @@ export class IncidentsService {
     });
   }
 
+  // ------------------------------------------------------------------------------ remediation
+
+  /**
+   * A remediation's step on the incident's timeline (proposed, voted, approved, executing…),
+   * announced to live streams at commit. `actorUserId` null: ForgeFlow did it.
+   */
+  async noteRemediation(
+    tx: DbExecutor,
+    incidentId: string,
+    type: string,
+    actorUserId: string | null,
+    data: Record<string, unknown>,
+  ): Promise<void> {
+    const [row] = await tx.select().from(incidents).where(eq(incidents.id, incidentId));
+    if (!row) return;
+    await this.event(tx, row, type, actorUserId, data);
+    await announceIncident(tx, row.organizationId, row.id, 'updated');
+  }
+
+  /**
+   * Resolves the incident once a remediation verified the environment recovered: by ForgeFlow
+   * (no person), recorded on the timeline with the remediation, audited and notified like a
+   * person's resolution. False when it was resolved already.
+   */
+  async resolveByRemediation(
+    tx: DbExecutor,
+    incidentId: string,
+    remediation: { recommendationId: string; title: string },
+  ): Promise<boolean> {
+    const [row] = await tx
+      .select()
+      .from(incidents)
+      .where(eq(incidents.id, incidentId))
+      .for('update');
+    if (!row || row.status === 'resolved') return false;
+    const [updated] = await tx
+      .update(incidents)
+      .set({
+        status: 'resolved',
+        resolvedAt: new Date(),
+        resolvedBy: null,
+        version: row.version + 1,
+      })
+      .where(eq(incidents.id, row.id))
+      .returning();
+    if (!updated) throw new Error('Incident update returned no row');
+    await this.event(tx, updated, 'status', null, {
+      from: row.status,
+      to: 'resolved',
+      remediation,
+    });
+    await this.audit.record(tx, {
+      organizationId: row.organizationId,
+      actor: 'system',
+      action: 'incident.status_changed',
+      target: { type: 'incident', id: row.id },
+      metadata: { title: row.title, from: row.status, to: 'resolved', remediation },
+    });
+    await this.notifications.onIncidentEvent(tx, updated, 'incident.resolved');
+    await announceIncident(tx, row.organizationId, row.id, 'updated');
+    return true;
+  }
+
+  /**
+   * A remediation failed and the incident stays open: the timeline says so (the caller did),
+   * and the people of the matching notification rules plus `people` (who proposed and approved
+   * it) are emailed, once per incident each.
+   */
+  async escalate(tx: DbExecutor, incidentId: string, people: string[]): Promise<void> {
+    const [row] = await tx.select().from(incidents).where(eq(incidents.id, incidentId));
+    if (!row || row.status === 'resolved') return;
+    await this.notifications.onIncidentEvent(tx, row, 'remediation.failed', people);
+  }
+
   // --------------------------------------------------------------------------------- reading
 
   async list(

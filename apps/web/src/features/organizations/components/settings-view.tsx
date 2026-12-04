@@ -14,6 +14,7 @@ import { FormError, FormSuccess } from '@/features/auth/components/form-alert';
 import { SubmitButton } from '@/features/auth/components/submit-button';
 import { errorMessage } from '@/features/auth/messages';
 import { fieldErrorsFrom, validate, type FieldErrors } from '@/features/auth/validation';
+import { AutomationSettingsCard } from '@/features/remediation/components/automation-settings-card';
 import { organizationsApi } from '../organizations-api';
 import { useOrganizations } from '../organizations-provider';
 import { ROLE_LABELS } from '../roles';
@@ -148,6 +149,7 @@ export function SettingsView() {
     <div className="flex flex-col gap-6">
       <h1 className="text-2xl font-semibold tracking-tight">Cài đặt</h1>
       <RenameCard />
+      <AutomationSettingsCard />
       <LeaveCard />
     </div>
   );

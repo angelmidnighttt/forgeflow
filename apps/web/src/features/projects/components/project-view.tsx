@@ -17,6 +17,7 @@ import { SubmitButton } from '@/features/auth/components/submit-button';
 import { errorMessage } from '@/features/auth/messages';
 import { validate, type FieldErrors } from '@/features/auth/validation';
 import { useOrganization } from '@/features/organizations/components/organization-scope';
+import { RemediationActionsCard } from '@/features/remediation/components/remediation-actions-card';
 import { QueryTemplatesCard } from '@/features/telemetry/components/query-templates-card';
 import { ApiError } from '@/lib/api-client';
 import { formErrorsFrom, PROJECT_NAME_TAKEN } from '../form-errors';
@@ -30,7 +31,7 @@ type ProjectState =
   | { status: 'missing' }
   | { status: 'error'; message: string };
 
-/** One project: its name and its environments. */
+/** One project: its name, its environments, and what is configured for each of them. */
 export function ProjectView() {
   const organization = useOrganization();
   const { projectId } = useParams<{ projectId: string }>();
@@ -97,6 +98,7 @@ export function ProjectView() {
           </div>
           <EnvironmentsCard project={state.project} onChange={setProject} />
           <QueryTemplatesCard project={state.project} />
+          <RemediationActionsCard project={state.project} />
           {can(organization.role, 'api_tokens.manage') ? (
             <ApiTokensCard project={state.project} />
           ) : null}

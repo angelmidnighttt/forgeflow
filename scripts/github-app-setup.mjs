@@ -59,13 +59,17 @@ function httpUrl(value, name) {
 
 const isLocalHost = (url) => ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
 
-/** The App ForgeFlow needs: read-only, with the events it handles. */
+/**
+ * The App ForgeFlow needs, with the events it handles: read access, and `actions: write` to start
+ * the rollback workflows of remediation actions (workflow_dispatch, Phase 6).
+ */
 export function appManifest({ name, origin, webhookUrl, redirectUrl, isPublic }) {
   const base = origin.replace(/\/$/, '');
   return {
     name,
     url: base,
-    description: 'ForgeFlow theo dõi deployment và lần chạy CI của repository (chỉ đọc).',
+    description:
+      'ForgeFlow theo dõi deployment và lần chạy CI của repository, và chạy workflow rollback đã được duyệt.',
     hook_attributes: { url: webhookUrl, active: true },
     redirect_url: redirectUrl,
     callback_urls: [`${base}/api/v1/github/setup`],
@@ -74,7 +78,7 @@ export function appManifest({ name, origin, webhookUrl, redirectUrl, isPublic })
     request_oauth_on_install: true,
     setup_on_update: false,
     public: isPublic,
-    default_permissions: { deployments: 'read', actions: 'read', metadata: 'read' },
+    default_permissions: { deployments: 'read', actions: 'write', metadata: 'read' },
     default_events: ['deployment', 'deployment_status', 'workflow_run'],
   };
 }

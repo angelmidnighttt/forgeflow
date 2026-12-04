@@ -11,7 +11,11 @@ import { OrgPermissionGuard } from './common/guards/org-permission.guard.js';
 import { OriginGuard } from './common/guards/origin.guard.js';
 import { RateLimitGuard } from './common/guards/rate-limit.guard.js';
 import { EnvelopeInterceptor } from './common/interceptors/envelope.interceptor.js';
-import { isPublicAddress, type AddressPolicy } from './common/utils/address-policy.util.js';
+import {
+  anyAddress,
+  isPublicAddress,
+  type AddressPolicy,
+} from './common/utils/address-policy.util.js';
 import { systemClock } from './common/utils/clock.util.js';
 import { resolveRequestId } from './common/utils/request-id.util.js';
 import type { ApiEnv } from './config/env.js';
@@ -30,6 +34,7 @@ import { OutboxModule } from './modules/outbox/outbox.module.js';
 import { OrganizationsModule } from './modules/organizations/organizations.module.js';
 import { ProjectsModule } from './modules/projects/projects.module.js';
 import { RateLimitModule } from './modules/rate-limit/rate-limit.module.js';
+import { RemediationModule } from './modules/remediation/remediation.module.js';
 import { StreamModule } from './modules/stream/stream.module.js';
 import { TelemetryModule } from './modules/telemetry/telemetry.module.js';
 import { WorkflowsModule } from './modules/workflows/workflows.module.js';
@@ -38,11 +43,12 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module.js';
 
 /**
  * What the api and the worker share: settings, clock, logger, database, error emails, and which
- * addresses datasources may have (public ones; only tests pass `addressPolicy`, for local fakes).
+ * addresses ForgeFlow connects to for users (datasources, action webhooks, health checks): public
+ * ones, any with ALLOW_PRIVATE_ADDRESSES (never in production); tests pass `addressPolicy`.
  */
 export function coreImports(
   env: ApiEnv,
-  addressPolicy: AddressPolicy = isPublicAddress,
+  addressPolicy: AddressPolicy = env.ALLOW_PRIVATE_ADDRESSES ? anyAddress : isPublicAddress,
 ): Array<Type | DynamicModule> {
   return [
     {
@@ -105,6 +111,7 @@ export class AppModule {
         AlertingModule,
         TelemetryModule,
         WorkflowsModule,
+        RemediationModule,
         StreamModule,
         HealthModule,
         ...extraImports,

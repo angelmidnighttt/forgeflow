@@ -115,6 +115,28 @@ export const apiEnvSchema = baseEnvSchema
     WORKFLOW_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
     /** Where the workflow worker serves its Prometheus metrics (/metrics); 0 turns them off. */
     WORKFLOW_METRICS_PORT: z.coerce.number().int().min(0).max(65_535).default(9464),
+    /**
+     * The queues the workflow worker takes runs from, comma-separated ("default", "remediation").
+     * Unset or empty: those of every workflow it knows.
+     */
+    WORKFLOW_QUEUES: z
+      .string()
+      .transform((value) =>
+        value
+          .split(',')
+          .map((queue) => queue.trim())
+          .filter(Boolean),
+      )
+      .pipe(z.array(z.string().regex(/^[a-z][a-z0-9-]{0,62}$/, 'must be queue names')).max(20))
+      .default([]),
+    /** How long a worker's claim on a run lasts without renewal (another worker takes it after). */
+    WORKFLOW_LEASE_SECONDS: z.coerce.number().int().min(5).max(600).default(30),
+    /**
+     * Lets ForgeFlow connect to private and loopback addresses (datasources, action webhooks,
+     * health checks): only for trying it on one machine (a deploy script on localhost). Refused
+     * in production, where it would open the server's network to anyone who can add a URL.
+     */
+    ALLOW_PRIVATE_ADDRESSES: z.stringbool().default(false),
 
     /**
      * GitHub OAuth app for "Sign in with GitHub". Leave both unset to turn it off. The app's
@@ -140,6 +162,10 @@ export const apiEnvSchema = baseEnvSchema
     /** The app's own OAuth client, used to check that the installing user owns the installation. */
     GITHUB_APP_CLIENT_ID: z.string().trim().min(1).optional(),
     GITHUB_APP_CLIENT_SECRET: z.string().trim().min(1).optional(),
+  })
+  .refine((env) => env.NODE_ENV !== 'production' || !env.ALLOW_PRIVATE_ADDRESSES, {
+    path: ['ALLOW_PRIVATE_ADDRESSES'],
+    message: 'cannot be on in production',
   })
   .refine(
     (env) => env.NODE_ENV !== 'production' || !env.JWT_SECRET.startsWith(DEV_JWT_SECRET_PREFIX),

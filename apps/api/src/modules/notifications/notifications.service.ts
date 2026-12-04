@@ -8,12 +8,13 @@ import {
   notificationRules,
   organizations,
   projects,
+  recommendations,
   users,
   type DatabaseHandle,
   type DbExecutor,
   type IncidentRow,
 } from '@forgeflow/database';
-import { and, asc, count, eq, gt, inArray, isNull, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, isNull, or } from 'drizzle-orm';
 import { API_ENV, DATABASE } from '../../common/constants/injection-tokens.js';
 import { incidentNotificationTemplate } from '../../common/templates/incident-notification.template.js';
 import type { ClaimedOutboxEvent } from '../../common/types/outbox.types.js';
@@ -23,7 +24,7 @@ import type { ApiEnv } from '../../config/env.js';
 import { MailService } from '../mail/mail.service.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 
-export type NotificationEvent = 'incident.opened' | 'incident.resolved';
+export type NotificationEvent = 'incident.opened' | 'incident.resolved' | 'remediation.failed';
 
 /** The outbox topic of one email to send. */
 export const NOTIFICATION_EMAIL_TOPIC = 'notification.email';
@@ -50,11 +51,16 @@ export class NotificationsService {
     @Inject(MailService) private readonly mail: MailService,
   ) {}
 
-  /** Records (and queues) the deliveries of `event` for `incident`, inside the caller's transaction. */
+  /**
+   * Records (and queues) the deliveries of `event` for `incident`, inside the caller's
+   * transaction: to the people of the matching rules, and to `alsoTo` (members only; a failed
+   * remediation's proposer and approvers).
+   */
   async onIncidentEvent(
     tx: DbExecutor,
     incident: IncidentRow,
     event: NotificationEvent,
+    alsoTo: readonly string[] = [],
   ): Promise<void> {
     const organizationId = incident.organizationId;
     const rules = await tx
@@ -84,7 +90,8 @@ export class NotificationsService {
       for (const userId of rule.recipientUserIds)
         if (!ruleOf.has(userId)) ruleOf.set(userId, rule.id);
     }
-    if (ruleOf.size === 0) return;
+    const extra = new Set(alsoTo.filter((userId) => !ruleOf.has(userId)));
+    if (ruleOf.size === 0 && extra.size === 0) return;
     // People who left the organization stay in old rules but hear nothing more.
     const members = await tx
       .select({ userId: memberships.userId })
@@ -92,7 +99,7 @@ export class NotificationsService {
       .where(
         and(
           eq(memberships.organizationId, organizationId),
-          inArray(memberships.userId, [...ruleOf.keys()]),
+          inArray(memberships.userId, [...ruleOf.keys(), ...extra]),
         ),
       );
     const windowStart = new Date(Date.now() - STORM_WINDOW_MINUTES * 60_000);
@@ -165,10 +172,13 @@ export class NotificationsService {
         .where(eq(notificationDeliveries.id, deliveryId));
       // Gone with its incident, or already sent by an earlier attempt.
       if (!row || row.delivery.status !== 'pending') return undefined;
+      const kind = row.delivery.event as NotificationEvent;
       return {
         to: row.to,
         ...incidentNotificationTemplate({
-          event: row.delivery.event as NotificationEvent,
+          event: kind,
+          remediation:
+            kind === 'remediation.failed' ? await failedRemediation(tx, row.incident.id) : null,
           organizationName: row.organizationName,
           title: row.incident.title,
           severity: row.incident.severity,
@@ -207,4 +217,18 @@ export class NotificationsService {
     );
     this.logger.log({ deliveryId }, 'Incident notification sent');
   }
+}
+
+/** The latest failed remediation of an incident, for its escalation email. */
+async function failedRemediation(
+  tx: DbExecutor,
+  incidentId: string,
+): Promise<{ title: string; reason: string | null } | null> {
+  const [row] = await tx
+    .select({ title: recommendations.title, reason: recommendations.statusReason })
+    .from(recommendations)
+    .where(and(eq(recommendations.incidentId, incidentId), eq(recommendations.status, 'failed')))
+    .orderBy(desc(recommendations.updatedAt))
+    .limit(1);
+  return row ?? null;
 }

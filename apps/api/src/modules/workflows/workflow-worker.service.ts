@@ -19,6 +19,7 @@ import {
 } from '../../common/utils/workflow-metrics.util.js';
 import type { ApiEnv } from '../../config/env.js';
 import { ErrorReporterService } from '../ops/error-reporter.service.js';
+import { RemediationWorkflowService } from '../remediation/remediation-workflow.service.js';
 import { InvestigationWorkflowService } from '../telemetry/investigation-workflow.service.js';
 
 /** The compose healthcheck reads its age (as the outbox worker's). */
@@ -52,6 +53,7 @@ export class WorkflowWorkerService implements OnApplicationShutdown {
     @Inject(DATABASE) database: DatabaseHandle,
     @Inject(ErrorReporterService) private readonly reporter: ErrorReporterService,
     @Inject(InvestigationWorkflowService) investigation: InvestigationWorkflowService,
+    @Inject(RemediationWorkflowService) remediation: RemediationWorkflowService,
   ) {
     // Read at each scrape, once the worker below exists.
     this.metrics =
@@ -63,7 +65,10 @@ export class WorkflowWorkerService implements OnApplicationShutdown {
     );
     this.worker = new WorkflowWorker({
       pool: database.pool,
-      workflows: [investigation.workflow as never],
+      workflows: [investigation.workflow as never, remediation.workflow as never],
+      // All the queues of these workflows unless WORKFLOW_QUEUES names some (a worker per queue).
+      ...(env.WORKFLOW_QUEUES.length ? { queues: env.WORKFLOW_QUEUES } : {}),
+      leaseSeconds: env.WORKFLOW_LEASE_SECONDS,
       concurrency: env.WORKFLOW_CONCURRENCY,
       retentionDays: env.WORKFLOW_RETENTION_DAYS,
       // Evidence of a busy log query can be a few hundred kilobytes.

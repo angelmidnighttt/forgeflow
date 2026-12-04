@@ -8,6 +8,7 @@ import {
   type Severity,
 } from '@forgeflow/contracts';
 import { INCIDENT_STATUS_LABELS, SEVERITY_LABELS } from '../incidents/labels';
+import { ACTION_TYPE_LABELS, ADAPTER_LABELS, recommendationTitle } from '../remediation/labels';
 import { ROLE_LABELS } from './roles';
 
 type Metadata = AuditLogEntry['metadata'];
@@ -95,7 +96,8 @@ const DESCRIBE: Record<string, (m: Metadata) => string> = {
       ? `Mở incident ${quoted(m, 'title')} từ alert ${text(m, 'alert')}`
       : `Mở incident ${quoted(m, 'title')} (${severityLabel(m, 'severity')})`,
   'incident.status_changed': (m) =>
-    `Chuyển incident ${quoted(m, 'title')} từ ${statusLabel(m, 'from')} sang ${statusLabel(m, 'to')}`,
+    `Chuyển incident ${quoted(m, 'title')} từ ${statusLabel(m, 'from')} sang ${statusLabel(m, 'to')}` +
+    (remediationTitle(m) ? ` sau khi khắc phục “${remediationTitle(m)}” thành công` : ''),
   'incident.severity_changed': (m) =>
     `Đổi mức độ của incident ${quoted(m, 'title')} từ ${severityLabel(m, 'from')} thành ${severityLabel(m, 'to')}`,
   'incident.assigned': (m) =>
@@ -120,7 +122,124 @@ const DESCRIBE: Record<string, (m: Metadata) => string> = {
   'workflow.retried': (m) => `Chạy lại workflow run ${quoted(m, 'run')}`,
   'workflow.signal_sent': (m) =>
     `Gửi tín hiệu ${quoted(m, 'signal')} tới workflow run ${quoted(m, 'run')}`,
+  'remediation_action.created': (m) =>
+    `Thêm action khắc phục ${quoted(m, 'name')} (${actionType(m)} qua ${adapter(m)}) cho environment ${quoted(m, 'environment')}`,
+  'remediation_action.updated': (m) =>
+    m.enabled === true
+      ? `Bật action khắc phục ${quoted(m, 'name')}`
+      : m.enabled === false
+        ? `Tắt action khắc phục ${quoted(m, 'name')}`
+        : `Sửa action khắc phục ${quoted(m, 'name')}`,
+  'remediation_action.deleted': (m) => `Xoá action khắc phục ${quoted(m, 'name')}`,
+  'action_webhook.created': (m) =>
+    `Thêm webhook khắc phục ${quoted(m, 'name')} (${text(m, 'url')})`,
+  'action_webhook.updated': (m) => {
+    const status = change(m, 'status');
+    if (status?.to === 'disabled') return `Tắt webhook khắc phục ${quoted(m, 'name')}`;
+    if (status?.to === 'active') return `Bật lại webhook khắc phục ${quoted(m, 'name')}`;
+    return `Sửa webhook khắc phục ${quoted(m, 'name')}`;
+  },
+  'action_webhook.deleted': (m) => `Xoá webhook khắc phục ${quoted(m, 'name')}`,
+  'automation.settings_updated': (m) => `Đổi chính sách phê duyệt: ${policyChanges(m)}`,
+  'automation.kill_switch_on': (m) =>
+    typeof m.reason === 'string' && m.reason !== ''
+      ? `Bật kill switch (${m.reason}): dừng mọi khắc phục tự động`
+      : 'Bật kill switch: dừng mọi khắc phục tự động',
+  'automation.kill_switch_off': () => 'Tắt kill switch: khắc phục tự động chạy lại được',
+  'recommendation.created': (m) =>
+    `Đề xuất khắc phục ${titled(m)} cho incident ${quoted(m, 'incident')} (cần ${count(m, 'requiredApprovals')} phiếu duyệt)`,
+  'recommendation.voted': (m) =>
+    m.decision === 'reject'
+      ? `Từ chối khắc phục ${titled(m)}`
+      : `Duyệt khắc phục ${titled(m)} (${count(m, 'approvals')}/${count(m, 'required')} phiếu)`,
+  'recommendation.approved': (m) =>
+    `Đề xuất khắc phục ${titled(m)} đủ phiếu duyệt (${count(m, 'approvals')} phiếu)`,
+  'recommendation.rejected': (m) => `Đề xuất khắc phục ${titled(m)} bị từ chối`,
+  'recommendation.expired': (m) => `Đề xuất khắc phục ${titled(m)} hết hạn duyệt`,
+  'recommendation.cancelled': (m) => `Huỷ đề xuất khắc phục ${titled(m)}` + because(m),
+  'remediation.blocked': (m) =>
+    `Không thực hiện khắc phục ${titled(m)} vì chính sách chặn lại` + because(m),
+  'remediation.started': (m) => `Bắt đầu thực hiện khắc phục ${titled(m)} qua ${adapter(m)}`,
+  'remediation.executed': (m) =>
+    `Đã gửi action khắc phục qua ${adapter(m)} (${count(m, 'attempts')} lần gọi)`,
+  'remediation.succeeded': (m) => `Khắc phục ${titled(m)} thành công`,
+  'remediation.failed': (m) => `Khắc phục ${titled(m)} thất bại` + because(m),
 };
+
+function count(metadata: Metadata, key: string): string {
+  const value = metadata[key];
+  return typeof value === 'number' ? String(value) : '?';
+}
+
+function actionType(metadata: Metadata): string {
+  const value = metadata.type;
+  return typeof value === 'string' && value in ACTION_TYPE_LABELS
+    ? ACTION_TYPE_LABELS[value as keyof typeof ACTION_TYPE_LABELS].toLocaleLowerCase('vi-VN')
+    : text(metadata, 'type');
+}
+
+function adapter(metadata: Metadata): string {
+  const value = metadata.adapter;
+  return typeof value === 'string' && value in ADAPTER_LABELS
+    ? ADAPTER_LABELS[value as keyof typeof ADAPTER_LABELS]
+    : text(metadata, 'adapter');
+}
+
+/** " (lý do: …)" when the entry says why. */
+function because(metadata: Metadata): string {
+  const value = metadata.reason;
+  return typeof value === 'string' && value !== '' ? ` (lý do: ${value})` : '';
+}
+
+/** `{ from, to }` of one changed field of an entry's `changes`. */
+function change(metadata: Metadata, key: string): { from: unknown; to: unknown } | null {
+  const changes = metadata.changes;
+  if (!changes || typeof changes !== 'object') return null;
+  const value = (changes as Record<string, unknown>)[key];
+  return value && typeof value === 'object' && 'to' in value
+    ? (value as { from: unknown; to: unknown })
+    : null;
+}
+
+/** "số phiếu duyệt từ 1 thành 2, thời hạn duyệt từ 60 thành 30 phút" */
+function policyChanges(metadata: Metadata): string {
+  const parts: string[] = [];
+  const approvals = change(metadata, 'approvals');
+  if (approvals) {
+    parts.push(`số phiếu duyệt từ ${String(approvals.from)} thành ${String(approvals.to)}`);
+  }
+  const protectedApprovals = change(metadata, 'protectedApprovals');
+  if (protectedApprovals) {
+    parts.push(
+      `số phiếu duyệt cho environment được bảo vệ từ ${String(protectedApprovals.from)} thành ${String(protectedApprovals.to)}`,
+    );
+  }
+  const ttl = change(metadata, 'approvalTtlMinutes');
+  if (ttl) parts.push(`thời hạn duyệt từ ${String(ttl.from)} thành ${String(ttl.to)} phút`);
+  const self = change(metadata, 'allowSelfApproval');
+  if (self) {
+    parts.push(
+      self.to === true ? 'cho người đề xuất tự duyệt' : 'không cho người đề xuất tự duyệt',
+    );
+  }
+  return parts.length > 0 ? parts.join(', ') : 'không đổi gì';
+}
+
+/** The title of the remediation that resolved an incident (incident.status_changed). */
+function remediationTitle(metadata: Metadata): string | null {
+  const remediation = metadata.remediation;
+  return remediation &&
+    typeof remediation === 'object' &&
+    'title' in remediation &&
+    typeof remediation.title === 'string'
+    ? recommendationTitle(remediation.title)
+    : null;
+}
+
+/** “title” of a recommendation entry, in Vietnamese. */
+function titled(metadata: Metadata): string {
+  return `“${recommendationTitle(text(metadata, 'title'))}”`;
+}
 
 function statusLabel(metadata: Metadata, key: string): string {
   const value = metadata[key];

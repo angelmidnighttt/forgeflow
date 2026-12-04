@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 /**
  * The kinds of outside systems an organization connects, by the phase that adds them:
- * GitHub (2); Alertmanager and generic webhooks (3); Prometheus, Loki, Tempo (4).
+ * GitHub (2); Alertmanager and generic webhooks (3); Prometheus, Loki, Tempo (4); the webhooks
+ * remediation actions are sent to (6).
  */
 export const INTEGRATION_KINDS = [
   'github',
@@ -11,6 +12,7 @@ export const INTEGRATION_KINDS = [
   'prometheus',
   'loki',
   'tempo',
+  'action_webhook',
 ] as const;
 export type IntegrationKind = (typeof INTEGRATION_KINDS)[number];
 

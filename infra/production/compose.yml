@@ -101,6 +101,20 @@ services:
       SECRET_ENCRYPTION_KEYS: ${SECRET_ENCRYPTION_KEYS:?}
     command: ['node', 'apps/api/dist/scripts/rewrap-secrets.js']
 
+  # The operators' kill switch: no remediation of any organization executes while it is on.
+  #   forgeflow-compose run --rm kill-switch status | on "<reason>" | off
+  kill-switch:
+    image: *api-image
+    profiles: [jobs]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      MIGRATION_DATABASE_URL: postgres://forgeflow:${POSTGRES_PASSWORD:?}@postgres:5432/forgeflow
+    entrypoint: ['node', 'packages/database/dist/scripts/kill-switch.js']
+    command: ['status']
+
   # Writes Alertmanager's configuration from SMTP_URL, MAIL_FROM and OPS_ALERT_EMAILS (YAML cannot
   # read the environment), into the volume Alertmanager reads. As root: the volume is root's.
   alertmanager-config:

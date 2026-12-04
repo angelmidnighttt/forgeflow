@@ -104,4 +104,27 @@ describe('apiEnvSchema', () => {
       }),
     ).toEqual(['SECRET_ENCRYPTION_KEYS']);
   });
+
+  it('reads the workflow worker’s queues and lease', () => {
+    const parsed = apiEnvSchema.parse({ ...valid, WORKFLOW_QUEUES: ' remediation , ,default' });
+    expect(parsed.WORKFLOW_QUEUES).toEqual(['remediation', 'default']);
+    expect(parsed.WORKFLOW_LEASE_SECONDS).toBe(30);
+    expect(apiEnvSchema.parse(valid).WORKFLOW_QUEUES).toEqual([]);
+    expect(issuesFor({ WORKFLOW_LEASE_SECONDS: '2' })).toEqual(['WORKFLOW_LEASE_SECONDS']);
+  });
+
+  it('allows private addresses on one machine only, never in production', () => {
+    expect(apiEnvSchema.parse(valid).ALLOW_PRIVATE_ADDRESSES).toBe(false);
+    expect(apiEnvSchema.parse({ ...valid, ALLOW_PRIVATE_ADDRESSES: 'true' })).toMatchObject({
+      ALLOW_PRIVATE_ADDRESSES: true,
+    });
+    expect(
+      issuesFor({
+        NODE_ENV: 'production',
+        JWT_SECRET: 'a-real-production-secret-0123456789abcdef',
+        SECRET_ENCRYPTION_KEYS: `2:${Buffer.alloc(32, 9).toString('base64')}`,
+        ALLOW_PRIVATE_ADDRESSES: 'true',
+      }),
+    ).toEqual(['ALLOW_PRIVATE_ADDRESSES']);
+  });
 });

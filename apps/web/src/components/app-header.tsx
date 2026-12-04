@@ -10,6 +10,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { useAuth, useSignedInUser } from '@/features/auth/auth-provider';
 import { OrgSwitcher } from '@/features/organizations/components/org-switcher';
 import { useRouteOrganization } from '@/features/organizations/organizations-provider';
+import { useAwaitingApprovals } from '@/features/remediation/use-awaiting-approvals';
 import { cn } from '@/lib/utils';
 import { Logo } from './logo';
 
@@ -20,13 +21,18 @@ export function AppHeader() {
   const pathname = usePathname();
   const organization = useRouteOrganization();
   const [leaving, setLeaving] = useState(false);
+  // Only those who may approve get the count of what awaits them.
+  const awaiting = useAwaitingApprovals(
+    organization && can(organization.role, 'remediation.approve') ? organization.id : null,
+  );
 
-  const nav = [
+  const nav: Array<{ href: string; label: string; count?: number | null }> = [
     ...(organization
       ? [
           { href: `/orgs/${organization.id}`, label: 'Tổng quan' },
           { href: `/orgs/${organization.id}/projects`, label: 'Project' },
           { href: `/orgs/${organization.id}/incidents`, label: 'Incident' },
+          { href: `/orgs/${organization.id}/approvals`, label: 'Phê duyệt', count: awaiting },
           { href: `/orgs/${organization.id}/alerting`, label: 'Cảnh báo' },
           { href: `/orgs/${organization.id}/members`, label: 'Thành viên' },
           { href: `/orgs/${organization.id}/integrations`, label: 'Tích hợp' },
@@ -85,6 +91,14 @@ export function AppHeader() {
             )}
           >
             {item.label}
+            {item.count ? (
+              <span
+                className="ml-1.5 rounded-full bg-primary px-1.5 py-0.5 text-xs font-medium text-primary-foreground tabular-nums"
+                aria-label={`${item.count} đề xuất chờ phê duyệt`}
+              >
+                {item.count}
+              </span>
+            ) : null}
           </Link>
         ))}
       </nav>

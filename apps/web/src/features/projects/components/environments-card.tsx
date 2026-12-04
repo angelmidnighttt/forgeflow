@@ -52,8 +52,8 @@ export function EnvironmentsCard({
       <CardHeader>
         <CardTitle>Environment</CardTitle>
         <CardDescription>
-          Nơi project chạy. Environment được bảo vệ cần người duyệt trước khi ForgeFlow thay đổi nó
-          (khi có tính năng khắc phục tự động).
+          Nơi project chạy. Khắc phục trên environment được bảo vệ cần phiếu duyệt của chủ sở hữu
+          hoặc quản trị viên (số phiếu đặt ở trang Cài đặt).
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">

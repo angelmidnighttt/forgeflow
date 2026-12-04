@@ -42,6 +42,7 @@ import { errorMessage } from '@/features/auth/messages';
 import { safeHref } from '@/features/integrations/labels';
 import { useOrganization } from '@/features/organizations/components/organization-scope';
 import { organizationsApi } from '@/features/organizations/organizations-api';
+import { IncidentRemediationCard } from '@/features/remediation/components/incident-remediation-card';
 import { EvidenceCard } from '@/features/telemetry/components/evidence-card';
 import { ApiError } from '@/lib/api-client';
 import { incidentsApi } from '../incidents-api';
@@ -49,7 +50,10 @@ import {
   describeIncidentEvent,
   INCIDENT_STATUS_LABELS,
   nextStatuses,
+  notificationEventLabel,
   NOTIFICATION_STATUS_LABELS,
+  remediationEventDetail,
+  remediationEventLink,
   SEVERITY_LABELS,
   severityVariant,
   STATUS_ACTION_LABELS,
@@ -281,6 +285,8 @@ export function IncidentView() {
         refreshKey={streamTick}
       />
 
+      <IncidentRemediationCard incident={incident} refreshKey={streamTick} />
+
       <Card>
         <CardHeader>
           <CardTitle>Diễn biến</CardTitle>
@@ -295,6 +301,19 @@ export function IncidentView() {
                 </div>
                 {event.type === 'note' && typeof event.data.body === 'string' ? (
                   <p className="text-sm whitespace-pre-wrap">{event.data.body}</p>
+                ) : null}
+                {remediationEventDetail(event) ? (
+                  <p className="text-sm whitespace-pre-wrap text-muted-foreground">
+                    {remediationEventDetail(event)}
+                  </p>
+                ) : null}
+                {remediationEventLink(event) ? (
+                  <Link
+                    href={`/orgs/${organization.id}/approvals/${remediationEventLink(event)}`}
+                    className="text-xs text-muted-foreground hover:underline"
+                  >
+                    Xem đề xuất khắc phục
+                  </Link>
                 ) : null}
                 {event.type === 'deployment' && safeHref(event.data.url as string | null) ? (
                   <a
@@ -395,8 +414,7 @@ export function IncidentView() {
             <ul className="flex flex-col gap-1 text-sm">
               {incident.notifications.map((n) => (
                 <li key={n.id}>
-                  {person(n.recipient)} ·{' '}
-                  {n.event === 'incident.resolved' ? 'báo đã xử lý' : 'báo mở'} ·{' '}
+                  {person(n.recipient)} · {notificationEventLabel(n.event)} ·{' '}
                   <span className="text-muted-foreground">
                     {NOTIFICATION_STATUS_LABELS[n.status]}
                     {n.status === 'pending' && n.reason ? ` (${n.reason})` : ''}

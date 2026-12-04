@@ -52,6 +52,19 @@ export const PERMISSIONS = {
   'workflows.read': MANAGERS,
   /** Cancel, retry and signal workflow runs by hand. */
   'workflows.manage': MANAGERS,
+  /** See remediations: the actions allowed, proposals, approvals and what was executed. */
+  'remediation.read': ALL_ROLES,
+  /** Propose a remediation of an incident, and cancel one's own while it awaits approval. */
+  'remediation.propose': ['owner', 'admin', 'member'],
+  /**
+   * Approve or reject a proposed remediation. For a protected environment only owners and admins
+   * may (the approval policy), whatever this list says.
+   */
+  'remediation.approve': ['owner', 'admin', 'member'],
+  /** Configure actions, action webhooks and the approval policy; cancel any proposal. */
+  'remediation.configure': MANAGERS,
+  /** Turn the organization's kill switch on or off (stops every remediation before it runs). */
+  'automation.kill_switch': MANAGERS,
 } as const satisfies Record<string, readonly OrganizationRole[]>;
 export type Permission = keyof typeof PERMISSIONS;
 

@@ -1,0 +1,370 @@
+# Gọi thử khắc phục incident (Phase 6) bằng REST Client (humao.rest-client): action cho từng
+# environment, webhook khắc phục, chính sách duyệt và kill switch, dry-run, đề xuất, duyệt (có
+# Idempotency-Key), theo dõi lần thực hiện. Hướng dẫn: guides/remediation.md.
+# Bấm "Send Request" phía trên mỗi request; lần đầu chạy từ trên xuống.
+#
+# Trước tiên: đăng nhập bằng auth.http, rồi chạy "Lấy access token". Cần một org mà bạn là owner
+# hoặc admin (remediation.configure, automation.kill_switch), có project (projects.http) và một
+# incident ĐANG MỞ của production với ít nhất 2 deployment thành công ở production
+# (deployments.http, phần "Báo deploy"; incidents.http, "Mở incident bằng tay").
+#
+# Duyệt production (environment được bảo vệ) cần 2 phiếu của owner / admin, người đề xuất không
+# tính: một mình bạn chỉ bỏ được 1 phiếu. Để đi hết luồng một mình, chạy "Chính sách: 1 phiếu, cho
+# tự duyệt" bên dưới (nhớ đặt lại sau). Action "Mô phỏng" không thay đổi gì ở đâu cả.
+#
+# Khắc phục chạy trong process workflow-worker (`npm run dev` đã khởi động nó). Muốn webhook tới
+# script trên chính máy này (examples/demo-app/rollback-webhook.mjs): chạy api và workflow-worker
+# với ALLOW_PRIVATE_ADDRESSES=true và dùng URL http://127.0.0.1:<port>/ (localhost bị từ chối).
+
+@baseUrl = http://localhost:4000/api/v1
+@accessToken = {{refresh.response.body.$.data.accessToken}}
+@orgId = {{orgs.response.body.$.data[0].id}}
+@projectId = {{projects.response.body.$.data[0].id}}
+@productionId = {{projects.response.body.$.data[0].environments[2].id}}
+# Incident mở mới nhất; deployment thành công thứ hai (bản trước bản mới nhất) để quay về.
+@incidentId = {{incidents.response.body.$.data.incidents[0].id}}
+@deploymentId = {{deployments.response.body.$.data.deployments[1].id}}
+@actionId = {{createSimulated.response.body.$.data.id}}
+@webhookId = {{createWebhook.response.body.$.data.webhook.id}}
+@recommendationId = {{propose.response.body.$.data.id}}
+@runId = {{recommendation.response.body.$.data.automationRun.id}}
+
+
+### Lấy access token từ refresh cookie (chạy lại khi token hết hạn sau 15 phút)
+# @name refresh
+POST {{baseUrl}}/auth/refresh
+
+### Các org của bạn (org đầu tiên được dùng bên dưới)
+# @name orgs
+GET {{baseUrl}}/organizations
+Authorization: Bearer {{accessToken}}
+
+### Các project (project đầu tiên; environments[2] là production)
+# @name projects
+GET {{baseUrl}}/organizations/{{orgId}}/projects
+Authorization: Bearer {{accessToken}}
+
+### Incident đang mở
+# @name incidents
+GET {{baseUrl}}/organizations/{{orgId}}/incidents?status=open&limit=5
+Authorization: Bearer {{accessToken}}
+
+### Deployment thành công của production, mới nhất trước
+# @name deployments
+GET {{baseUrl}}/organizations/{{orgId}}/projects/{{projectId}}/deployments?kind=deployment&environmentId={{productionId}}&status=success&limit=10
+Authorization: Bearer {{accessToken}}
+
+
+
+### ───────────────────────── Chính sách & kill switch ─────────────────────────
+
+### Chính sách và kill switch của org (mọi vai trò xem được)
+GET {{baseUrl}}/organizations/{{orgId}}/automation/settings
+Authorization: Bearer {{accessToken}}
+
+### Chính sách: 1 phiếu, cho tự duyệt (để thử một mình) → 200. Chỉ gửi trường cần đổi.
+# Đề xuất đã tạo giữ chính sách lúc tạo.
+PATCH {{baseUrl}}/organizations/{{orgId}}/automation/settings
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "protectedApprovals": 1,
+  "allowSelfApproval": true
+}
+
+### Đặt lại mặc định: 1 phiếu thường, 2 phiếu được bảo vệ, hết hạn 60 phút, không tự duyệt
+PATCH {{baseUrl}}/organizations/{{orgId}}/automation/settings
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "approvals": 1,
+  "protectedApprovals": 2,
+  "approvalTtlMinutes": 60,
+  "allowSelfApproval": false
+}
+
+### 6 phiếu → 400 VALIDATION_FAILED (1–5)
+PATCH {{baseUrl}}/organizations/{{orgId}}/automation/settings
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "approvals": 6
+}
+
+### Bật kill switch → 200: mọi khắc phục của org dừng trước khi thực hiện, đề xuất và phiếu mới
+# bị từ chối 409 KILL_SWITCH_ON. Ghi nhật ký.
+PUT {{baseUrl}}/organizations/{{orgId}}/automation/kill-switch
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "on": true,
+  "reason": "Đang bảo trì hệ thống deploy"
+}
+
+### Tắt kill switch → 200
+PUT {{baseUrl}}/organizations/{{orgId}}/automation/kill-switch
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "on": false
+}
+
+
+
+### ───────────────────────── Webhook khắc phục ─────────────────────────
+
+### Thêm webhook → 201 { webhook, signingSecret }. Secret chỉ hiện lần này.
+# URL nội bộ (127.0.0.1, 10.x…) → 400 trừ khi api chạy với ALLOW_PRIVATE_ADDRESSES=true;
+# tên máy như localhost → 400 kể cả khi đó.
+# @name createWebhook
+POST {{baseUrl}}/organizations/{{orgId}}/automation/webhooks
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "name": "Rollback script",
+  "url": "https://deploy.example.com/forgeflow/rollback"
+}
+
+### Các webhook (không có secret; `actions`: số action đang dùng nó)
+GET {{baseUrl}}/organizations/{{orgId}}/automation/webhooks
+Authorization: Bearer {{accessToken}}
+
+### Tắt webhook → 200; action dùng nó bị chặn khi thực hiện
+PATCH {{baseUrl}}/organizations/{{orgId}}/automation/webhooks/{{webhookId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "enabled": false
+}
+
+### Đổi secret ký → 200, secret mới chỉ hiện lần này; secret cũ hết hiệu lực ngay
+POST {{baseUrl}}/organizations/{{orgId}}/integrations/{{webhookId}}/secrets/signing_secret/rotate
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{}
+
+
+
+### ───────────────────────── Action ─────────────────────────
+
+### Action mô phỏng cho production → 201: không thay đổi gì, chờ 5 giây rồi báo thành công;
+# kiểm tra "alert của incident hết bắn" ngay sau đó (incident mở tay không có alert → qua ngay).
+# @name createSimulated
+POST {{baseUrl}}/organizations/{{orgId}}/projects/{{projectId}}/remediation-actions
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "environmentId": "{{productionId}}",
+  "name": "Rollback mô phỏng",
+  "type": "rollback_deployment",
+  "adapter": "simulated",
+  "config": { "outcome": "success", "durationSeconds": 5 },
+  "verification": {
+    "kind": "alerts_cleared",
+    "initialDelaySeconds": 0,
+    "intervalSeconds": 10,
+    "checks": 1
+  }
+}
+
+### Action webhook → 201; kiểm tra bằng GET một URL (2xx khi expectStatus null)
+POST {{baseUrl}}/organizations/{{orgId}}/projects/{{projectId}}/remediation-actions
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "environmentId": "{{productionId}}",
+  "name": "Rollback qua webhook",
+  "type": "rollback_deployment",
+  "adapter": "webhook",
+  "config": {
+    "webhookId": "{{webhookId}}",
+    "payload": { "service": "checkout" },
+    "timeoutSeconds": 30
+  },
+  "verification": {
+    "kind": "http",
+    "url": "https://checkout.example.com/health",
+    "expectStatus": 200,
+    "initialDelaySeconds": 30,
+    "intervalSeconds": 15,
+    "checks": 8
+  }
+}
+
+### Action GitHub Actions → 201 (thay repositoryId bằng id một repository của bản cài đặt GitHub,
+# đã gắn với project; id dưới đây không có → 400). App cần quyền Actions: write.
+# Input có placeholder {{sha}}, {{idempotency_key}}…
+POST {{baseUrl}}/organizations/{{orgId}}/projects/{{projectId}}/remediation-actions
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "environmentId": "{{productionId}}",
+  "name": "Rollback qua GitHub Actions",
+  "type": "rollback_deployment",
+  "adapter": "github_actions",
+  "config": {
+    "repositoryId": "00000000-0000-4000-8000-000000000000",
+    "workflow": "rollback.yml",
+    "ref": "main",
+    "inputs": { "sha": "{{sha}}", "idempotency_key": "{{idempotency_key}}" },
+    "timeoutMinutes": 30
+  },
+  "verification": { "kind": "alerts_cleared" }
+}
+
+### Loại ngoài allowlist → 400 VALIDATION_FAILED (chỉ rollback_deployment, call_webhook)
+POST {{baseUrl}}/organizations/{{orgId}}/projects/{{projectId}}/remediation-actions
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "environmentId": "{{productionId}}",
+  "name": "Chạy lệnh",
+  "type": "run_command",
+  "adapter": "simulated",
+  "config": {},
+  "verification": { "kind": "alerts_cleared" }
+}
+
+### Các action của project (theo tên)
+GET {{baseUrl}}/organizations/{{orgId}}/projects/{{projectId}}/remediation-actions
+Authorization: Bearer {{accessToken}}
+
+### Tắt action → 200; đề xuất đã duyệt dùng nó bị chặn khi thực hiện
+PATCH {{baseUrl}}/organizations/{{orgId}}/projects/{{projectId}}/remediation-actions/{{actionId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "enabled": false
+}
+
+### Bật lại
+PATCH {{baseUrl}}/organizations/{{orgId}}/projects/{{projectId}}/remediation-actions/{{actionId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "enabled": true
+}
+
+
+
+### ───────────────────────── Dry-run & đề xuất ─────────────────────────
+
+### Dry-run → 200 { title, plan, policy }: chính xác những gì sẽ làm, số phiếu cần, những gì
+# đang chặn (policy.problems). Không lưu gì.
+POST {{baseUrl}}/organizations/{{orgId}}/incidents/{{incidentId}}/recommendations/preview
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "actionId": "{{actionId}}",
+  "parameters": { "deploymentId": "{{deploymentId}}" }
+}
+
+### Tham số lạ → 400 VALIDATION_FAILED (tham số kiểm tra chặt, không nhận khoá khác)
+POST {{baseUrl}}/organizations/{{orgId}}/incidents/{{incidentId}}/recommendations/preview
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "actionId": "{{actionId}}",
+  "parameters": { "deploymentId": "{{deploymentId}}", "command": "rm -rf /" }
+}
+
+### Đề xuất → 201, trạng thái awaiting_approval. Gửi lần nữa → 409 REMEDIATION_IN_PROGRESS
+# (mỗi environment một khắc phục chưa kết thúc).
+# @name propose
+POST {{baseUrl}}/organizations/{{orgId}}/incidents/{{incidentId}}/recommendations
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "actionId": "{{actionId}}",
+  "parameters": { "deploymentId": "{{deploymentId}}" },
+  "rationale": "Bản mới nhất trả 500, quay về bản trước"
+}
+
+### Đang chờ duyệt (`awaitingApproval`: số cho badge Phê duyệt)
+GET {{baseUrl}}/organizations/{{orgId}}/recommendations?status=awaiting_approval
+Authorization: Bearer {{accessToken}}
+
+### Mọi đề xuất chưa kết thúc / của một incident
+GET {{baseUrl}}/organizations/{{orgId}}/recommendations?active=true&incidentId={{incidentId}}
+Authorization: Bearer {{accessToken}}
+
+### Một đề xuất: plan, policy, phiếu, `viewer` (bạn duyệt được không, vì sao), lần thực hiện
+# @name recommendation
+GET {{baseUrl}}/organizations/{{orgId}}/recommendations/{{recommendationId}}
+Authorization: Bearer {{accessToken}}
+
+
+
+### ───────────────────────── Duyệt ─────────────────────────
+
+### Duyệt → 200. Header Idempotency-Key bắt buộc (thiếu → 400). Gửi lại y hệt → cùng câu trả
+# lời, không thêm phiếu. Phiếu cuối: worker thực hiện ngay sau đó.
+# Không có chính sách "tự duyệt" → 403 SELF_APPROVAL_NOT_ALLOWED; member duyệt production →
+# 403 APPROVER_ROLE_REQUIRED; đã bỏ phiếu (key mới) → 409 ALREADY_VOTED; đề xuất đã đủ phiếu,
+# bị từ chối hay huỷ → 409 APPROVAL_CLOSED; hết hạn → 409 APPROVAL_EXPIRED.
+POST {{baseUrl}}/organizations/{{orgId}}/recommendations/{{recommendationId}}/approve
+Authorization: Bearer {{accessToken}}
+Idempotency-Key: vote-approve-1
+Content-Type: application/json
+
+{
+  "comment": "Đồng ý quay về bản trước"
+}
+
+### Cùng key, phiếu khác → 422 IDEMPOTENCY_KEY_REUSED
+POST {{baseUrl}}/organizations/{{orgId}}/recommendations/{{recommendationId}}/reject
+Authorization: Bearer {{accessToken}}
+Idempotency-Key: vote-approve-1
+Content-Type: application/json
+
+{}
+
+### Từ chối (một phiếu từ chối là đủ) → 200, đề xuất rejected
+POST {{baseUrl}}/organizations/{{orgId}}/recommendations/{{recommendationId}}/reject
+Authorization: Bearer {{accessToken}}
+Idempotency-Key: vote-reject-1
+Content-Type: application/json
+
+{
+  "comment": "Chưa chắc lỗi do deploy"
+}
+
+### Huỷ (người đề xuất, owner, admin; chỉ khi còn chờ duyệt) → 200; đã duyệt / kết thúc → 409
+POST {{baseUrl}}/organizations/{{orgId}}/recommendations/{{recommendationId}}/cancel
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "reason": "Đã tự hồi phục"
+}
+
+
+
+### ───────────────────────── Theo dõi ─────────────────────────
+
+### Lần thực hiện (chạy "Một đề xuất" trước để có id): adapter, idempotency key, số lần gọi,
+# phía bên kia (run GitHub), từng lần kiểm tra sức khoẻ, lỗi
+GET {{baseUrl}}/organizations/{{orgId}}/automation-runs/{{runId}}
+Authorization: Bearer {{accessToken}}
+
+### Timeline của incident: remediation.proposed / voted / approved / executing / verifying /
+# succeeded | failed; khắc phục thành công chuyển incident sang resolved
+GET {{baseUrl}}/organizations/{{orgId}}/incidents/{{incidentId}}
+Authorization: Bearer {{accessToken}}

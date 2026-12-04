@@ -25,6 +25,9 @@ const env: ApiEnv = {
   WORKFLOW_CONCURRENCY: 4,
   WORKFLOW_RETENTION_DAYS: 30,
   WORKFLOW_METRICS_PORT: 0,
+  WORKFLOW_QUEUES: [],
+  WORKFLOW_LEASE_SECONDS: 30,
+  ALLOW_PRIVATE_ADDRESSES: false,
   GITHUB_URL: 'https://github.com',
   GITHUB_API_URL: 'https://api.github.com',
 };

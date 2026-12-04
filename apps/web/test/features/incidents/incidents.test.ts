@@ -5,7 +5,10 @@ import {
   describeIncidentEvent,
   INCIDENT_STATUS_LABELS,
   nextStatuses,
+  notificationEventLabel,
   parseMatchers,
+  remediationEventDetail,
+  remediationEventLink,
   SEVERITY_LABELS,
 } from '@/features/incidents/labels';
 import { parseServerSentEvents } from '@/features/incidents/sse';
@@ -68,6 +71,56 @@ describe('describeIncidentEvent', () => {
       }),
     ).toBe('Deploy e67eaca lên production trước khi incident bắt đầu');
     expect(describeIncidentEvent({ type: 'something.new', data: {} })).toBe('something.new');
+  });
+
+  it('follows a remediation from its proposal to the resolution it brought', () => {
+    const id = '7d1c0f5e-3a43-4bd8-9d07-6f0a3c2a9b11';
+    // The API's English title, shown in Vietnamese.
+    const title = 'Roll production back to v1.4.2';
+    const shown = 'Rollback production về v1.4.2';
+    expect(
+      describeIncidentEvent({
+        type: 'remediation.proposed',
+        data: { recommendationId: id, title, requiredApprovals: 2 },
+      }),
+    ).toBe(`Đề xuất khắc phục “${shown}” (cần 2 phiếu duyệt)`);
+    expect(
+      describeIncidentEvent({
+        type: 'remediation.voted',
+        data: { recommendationId: id, title, decision: 'approve', approvals: 1, required: 2 },
+      }),
+    ).toBe(`Duyệt khắc phục “${shown}” (1/2 phiếu)`);
+    expect(describeIncidentEvent({ type: 'remediation.failed', data: { title } })).toMatch(
+      /thất bại; incident vẫn mở/,
+    );
+    const resolved = {
+      type: 'status',
+      data: { from: 'mitigating', to: 'resolved', remediation: { recommendationId: id, title } },
+    };
+    expect(describeIncidentEvent(resolved)).toBe(
+      `Chuyển từ đang khắc phục sang đã xử lý sau khi khắc phục “${shown}” thành công`,
+    );
+    expect(remediationEventLink(resolved)).toBe(id);
+    expect(
+      remediationEventLink({ type: 'remediation.blocked', data: { recommendationId: id } }),
+    ).toBe(id);
+    expect(remediationEventLink({ type: 'note', data: { recommendationId: id } })).toBeNull();
+  });
+
+  it('shows the comment or reason of a remediation entry', () => {
+    expect(
+      remediationEventDetail({ type: 'remediation.rejected', data: { comment: 'Not now.' } }),
+    ).toBe('Not now.');
+    expect(
+      remediationEventDetail({ type: 'remediation.blocked', data: { reason: 'Kill switch.' } }),
+    ).toBe('Kill switch.');
+    expect(remediationEventDetail({ type: 'note', data: { reason: 'x' } })).toBeNull();
+  });
+
+  it('names what an email told', () => {
+    expect(notificationEventLabel('remediation.failed')).toBe('báo khắc phục thất bại');
+    expect(notificationEventLabel('incident.opened')).toBe('báo mở');
+    expect(notificationEventLabel('something.new')).toBe('something.new');
   });
 });
 

@@ -42,8 +42,9 @@ export function WorkflowRunsView() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Workflow</h1>
         <p className="text-sm text-muted-foreground">
-          Các tác vụ nền nhiều bước của {organization.name} (ví dụ thu thập bằng chứng cho
-          incident): mỗi bước được lưu lại, nên run tiếp tục đúng chỗ nếu worker khởi động lại.
+          Các tác vụ nền nhiều bước của {organization.name} (thu thập bằng chứng cho incident, khắc
+          phục đã được duyệt): mỗi bước được lưu lại, nên run tiếp tục đúng chỗ nếu worker khởi động
+          lại.
         </p>
       </div>
       {allowed ? (

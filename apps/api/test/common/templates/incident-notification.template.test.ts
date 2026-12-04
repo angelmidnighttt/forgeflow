@@ -33,4 +33,22 @@ describe('incidentNotificationTemplate', () => {
     expect(email.subject).toBe('[Resolved] demo-app is <failing> (Demo)');
     expect(email.text).toContain('after 1 h 25 min');
   });
+
+  it('says what was tried and why it failed when a remediation did not help', () => {
+    const email = incidentNotificationTemplate({
+      ...base,
+      event: 'remediation.failed',
+      remediation: { title: 'Roll production back to v1.4.2', reason: 'It answered <503>.' },
+    });
+    expect(email.subject).toBe('[Remediation failed] demo-app is <failing> (Demo / production)');
+    expect(email.text).toContain(
+      'Roll production back to v1.4.2 did not bring Demo / production (Acme) back',
+    );
+    expect(email.text).toContain('Why: It answered <503>.');
+    expect(email.html).toContain('It answered &lt;503&gt;.');
+    // Without the details, still an email that says it failed.
+    const bare = incidentNotificationTemplate({ ...base, event: 'remediation.failed' });
+    expect(bare.text).toContain('A remediation did not bring');
+    expect(bare.text).not.toContain('Why:');
+  });
 });

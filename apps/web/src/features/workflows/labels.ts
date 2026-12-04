@@ -23,6 +23,7 @@ export function runStatusVariant(
 /** What the workflows are, by name (others show their name). */
 export const WORKFLOW_LABELS: Record<string, string> = {
   'incident-investigation': 'Thu thập bằng chứng incident',
+  remediation: 'Khắc phục incident (duyệt, thực hiện, kiểm tra)',
 };
 
 export const STEP_KIND_LABELS: Record<WorkflowStep['kind'], string> = {

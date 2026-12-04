@@ -13,11 +13,11 @@ export const JWT_SECRET = 'test-only-jwt-secret-0123456789abcdef';
 export const TEST_KEYRING = keyring(`1:${Buffer.alloc(32, 0x11).toString('base64')}`);
 /**
  * Keys 2 (current) and 1, for a test that reads secrets back: the integrations test rewraps
- * every secret of the shared test database to key 2 at some moment of the run.
+ * every secret of the shared test database to key 2 at some moment of the run. ROTATED_KEYS is
+ * the SECRET_ENCRYPTION_KEYS value, for a process a test starts.
  */
-export const ROTATED_KEYRING = keyring(
-  `2:${Buffer.alloc(32, 0x22).toString('base64')},1:${Buffer.alloc(32, 0x11).toString('base64')}`,
-);
+export const ROTATED_KEYS = `2:${Buffer.alloc(32, 0x22).toString('base64')},1:${Buffer.alloc(32, 0x11).toString('base64')}`;
+export const ROTATED_KEYRING = keyring(ROTATED_KEYS);
 
 /** A parsed SECRET_ENCRYPTION_KEYS value. */
 export function keyring(value: string): Keyring {
@@ -46,6 +46,9 @@ export function envFor(overrides: Partial<ApiEnv> = {}): ApiEnv {
     WORKFLOW_CONCURRENCY: 4,
     WORKFLOW_RETENTION_DAYS: 30,
     WORKFLOW_METRICS_PORT: 0,
+    WORKFLOW_QUEUES: [],
+    WORKFLOW_LEASE_SECONDS: 30,
+    ALLOW_PRIVATE_ADDRESSES: false,
     // Trust X-Forwarded-For from supertest, so client() can give each request its own address.
     TRUST_PROXY: 'loopback',
     // GitHub sign-in stays off unless a test sets the client id and secret (and a fake GitHub).
@@ -72,6 +75,7 @@ export function client(app: INestApplication, ip?: string) {
     get: (path: string) => from(request(server).get(path)),
     post: (path: string) => from(request(server).post(path)),
     patch: (path: string) => from(request(server).patch(path)),
+    put: (path: string) => from(request(server).put(path)),
     delete: (path: string) => from(request(server).delete(path)),
   };
 }

@@ -1,4 +1,5 @@
 import type { IncidentEvent, IncidentStatus, Severity } from '@forgeflow/contracts';
+import { recommendationTitle } from '../remediation/labels';
 
 export const INCIDENT_STATUS_LABELS: Record<IncidentStatus, string> = {
   open: 'Mới mở',
@@ -71,6 +72,55 @@ function severityOf(data: IncidentEvent['data'], key: string): string {
     : '?';
 }
 
+/** The title of the remediation that resolved the incident, on its status event. */
+function remediationOf(data: IncidentEvent['data']): string | null {
+  const remediation = data.remediation;
+  if (
+    remediation &&
+    typeof remediation === 'object' &&
+    'title' in remediation &&
+    typeof remediation.title === 'string'
+  ) {
+    return recommendationTitle(remediation.title);
+  }
+  return null;
+}
+
+/** The title of the remediation an entry is about, in Vietnamese. */
+function titleOf(data: IncidentEvent['data']): string {
+  return recommendationTitle(str(data, 'title'));
+}
+
+/**
+ * What a remediation entry of the timeline adds below its sentence: the voter's comment, or why
+ * it was cancelled, blocked or failed (in the words of who wrote it, or of the API).
+ */
+export function remediationEventDetail(event: Pick<IncidentEvent, 'type' | 'data'>): string | null {
+  if (!event.type.startsWith('remediation.')) return null;
+  for (const key of ['comment', 'reason'] as const) {
+    const value = event.data[key];
+    if (typeof value === 'string' && value.trim() !== '') return value;
+  }
+  return null;
+}
+
+/** The recommendation a remediation entry of the timeline is about. */
+export function remediationEventLink(event: Pick<IncidentEvent, 'type' | 'data'>): string | null {
+  if (!event.type.startsWith('remediation.') && event.type !== 'status') return null;
+  const direct = event.data.recommendationId;
+  if (typeof direct === 'string') return direct;
+  const remediation = event.data.remediation;
+  if (
+    remediation &&
+    typeof remediation === 'object' &&
+    'recommendationId' in remediation &&
+    typeof remediation.recommendationId === 'string'
+  ) {
+    return remediation.recommendationId;
+  }
+  return null;
+}
+
 function alertName(data: IncidentEvent['data']): string {
   const alert = data.alert;
   if (typeof alert === 'string') return alert;
@@ -96,11 +146,14 @@ export function describeIncidentEvent(event: Pick<IncidentEvent, 'type' | 'data'
       return `${num(d, 'count')} alert đã hết`;
     case 'alerts.cleared':
       return 'Mọi alert đã hết. Nếu sự cố đã qua, hãy đánh dấu đã xử lý.';
-    case 'status':
+    case 'status': {
+      const remediation = remediationOf(d);
       return (
         `Chuyển từ ${statusOf(d, 'from')} sang ${statusOf(d, 'to')}` +
-        (d.confirmed === true ? ' (dù alert vẫn đang bắn)' : '')
+        (d.confirmed === true ? ' (dù alert vẫn đang bắn)' : '') +
+        (remediation ? ` sau khi khắc phục “${remediation}” thành công` : '')
       );
+    }
     case 'severity':
       return d.alert
         ? `Mức độ tăng từ ${severityOf(d, 'from')} lên ${severityOf(d, 'to')} do alert ${alertName(d)}`
@@ -109,6 +162,30 @@ export function describeIncidentEvent(event: Pick<IncidentEvent, 'type' | 'data'
       return typeof d.assigneeId === 'string' ? 'Giao cho người phụ trách' : 'Bỏ người phụ trách';
     case 'note':
       return 'Ghi chú';
+    case 'remediation.proposed':
+      return `Đề xuất khắc phục “${titleOf(d)}” (cần ${num(d, 'requiredApprovals')} phiếu duyệt)`;
+    case 'remediation.voted':
+      return d.decision === 'reject'
+        ? `Từ chối khắc phục “${titleOf(d)}”`
+        : `Duyệt khắc phục “${titleOf(d)}” (${num(d, 'approvals')}/${num(d, 'required')} phiếu)`;
+    case 'remediation.approved':
+      return `Duyệt khắc phục “${titleOf(d)}”: đủ phiếu, sẽ được thực hiện`;
+    case 'remediation.rejected':
+      return `Từ chối khắc phục “${titleOf(d)}”`;
+    case 'remediation.expired':
+      return `Đề xuất khắc phục “${titleOf(d)}” hết hạn duyệt`;
+    case 'remediation.cancelled':
+      return `Huỷ đề xuất khắc phục “${titleOf(d)}”`;
+    case 'remediation.blocked':
+      return `Không thực hiện khắc phục “${titleOf(d)}”: chính sách chặn lại`;
+    case 'remediation.executing':
+      return `Bắt đầu thực hiện khắc phục “${titleOf(d)}”`;
+    case 'remediation.verifying':
+      return `Đã thực hiện “${titleOf(d)}”, đang kiểm tra environment đã hồi phục chưa`;
+    case 'remediation.succeeded':
+      return `Khắc phục “${titleOf(d)}” thành công: environment đã hồi phục`;
+    case 'remediation.failed':
+      return `Khắc phục “${titleOf(d)}” thất bại; incident vẫn mở và người liên quan đã được báo`;
     default:
       return event.type;
   }
@@ -174,6 +251,20 @@ export function genericWebhookExample(webhookUrl: string, token: string): string
     `  -H 'Content-Type: application/json' \\`,
     `  -d '${body}'`,
   ].join('\n');
+}
+
+/** What an email of the incident told (the event it was sent for). */
+export function notificationEventLabel(event: string): string {
+  switch (event) {
+    case 'incident.opened':
+      return 'báo mở';
+    case 'incident.resolved':
+      return 'báo đã xử lý';
+    case 'remediation.failed':
+      return 'báo khắc phục thất bại';
+    default:
+      return event;
+  }
 }
 
 export const NOTIFICATION_STATUS_LABELS = {

@@ -33,6 +33,19 @@ const lokiLabels = z.object({
   data: z.array(z.string()).default([]),
 });
 const tempoTags = z.object({ tagNames: z.array(z.string()).default([]) }).loose();
+const instantAnswer = z
+  .object({
+    status: z.literal('success'),
+    data: z.object({
+      resultType: z.string(),
+      result: z.union([
+        z.array(z.object({ value: z.tuple([z.number(), z.string()]) }).loose()),
+        z.tuple([z.number(), z.string()]),
+        z.array(z.unknown()),
+      ]),
+    }),
+  })
+  .loose();
 
 const seconds = (date: Date) => (date.getTime() / 1000).toFixed(3);
 const nanos = (date: Date) => (BigInt(date.getTime()) * 1_000_000n).toString();
@@ -112,6 +125,46 @@ export class DatasourceClientService {
           throw new UnexpectedAnswerError('It did not answer as the Tempo API does.');
         return `Tempo answered, with ${parsed.data.tagNames.length} tags.`;
       }
+    }
+  }
+
+  /**
+   * The values of a Prometheus instant query (a remediation's health check): one per series of a
+   * vector, or the scalar's. Never throws: a failure says why, and whether trying again may help.
+   */
+  async instantValues(
+    datasource: DatasourceConnection,
+    query: string,
+  ): Promise<{ ok: true; values: number[] } | { ok: false; note: string; retryable: boolean }> {
+    if (datasource.kind !== 'prometheus') {
+      return {
+        ok: false,
+        note: 'A health check query needs a Prometheus datasource.',
+        retryable: false,
+      };
+    }
+    try {
+      const parsed = instantAnswer.safeParse(
+        await this.http.getJson(datasource, '/api/v1/query', { query }),
+      );
+      if (!parsed.success) {
+        throw new UnexpectedAnswerError('It did not answer as the Prometheus API does.');
+      }
+      const { resultType, result } = parsed.data.data;
+      const raw =
+        resultType === 'vector'
+          ? (result as Array<{ value: [number, string] }>).map((s) => s.value[1])
+          : resultType === 'scalar'
+            ? [(result as [number, string])[1]]
+            : null;
+      if (raw === null) {
+        throw new UnexpectedAnswerError(
+          `The query returned a ${resultType}, not a vector or scalar.`,
+        );
+      }
+      return { ok: true, values: raw.map(Number).filter((v) => !Number.isNaN(v)) };
+    } catch (error) {
+      return { ok: false, note: failureNote(error), retryable: isRetryable(error) };
     }
   }
 

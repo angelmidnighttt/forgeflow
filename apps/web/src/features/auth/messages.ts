@@ -33,6 +33,20 @@ const MESSAGES: Partial<Record<string, string>> = {
   [ErrorCode.InvalidTransition]: 'Không thể chuyển sang trạng thái đó từ trạng thái hiện tại.',
   [ErrorCode.AlertsStillFiring]:
     'Vẫn còn alert đang bắn. Xác nhận nếu bạn vẫn muốn đánh dấu đã xử lý.',
+  [ErrorCode.RemediationInProgress]:
+    'Environment này đang có một đề xuất khắc phục chờ duyệt hoặc đang chạy. Chờ nó kết thúc, hoặc huỷ nó.',
+  [ErrorCode.AlreadyVoted]: 'Bạn đã bỏ phiếu cho đề xuất này.',
+  [ErrorCode.ApprovalClosed]: 'Việc phê duyệt đã kết thúc (đã duyệt, bị từ chối hoặc đã huỷ).',
+  [ErrorCode.ApprovalExpired]: 'Đã hết thời hạn phê duyệt. Hãy đề xuất lại nếu vẫn cần.',
+  [ErrorCode.SelfApprovalNotAllowed]:
+    'Chính sách của organization không cho người đề xuất tự phê duyệt.',
+  [ErrorCode.ApproverRoleRequired]:
+    'Environment được bảo vệ: chỉ chủ sở hữu và quản trị viên được phê duyệt.',
+  [ErrorCode.ActionDisabled]: 'Action này đang tắt.',
+  [ErrorCode.KillSwitchOn]: 'Kill switch đang bật: không khắc phục nào được chạy cho tới khi tắt.',
+  [ErrorCode.InUse]: 'Vẫn đang được dùng.',
+  [ErrorCode.IdempotencyKeyReused]:
+    'Yêu cầu này trùng mã với một yêu cầu khác. Tải lại trang rồi thử lại.',
 };
 
 const FALLBACK = 'Đã có lỗi xảy ra. Thử lại sau.';

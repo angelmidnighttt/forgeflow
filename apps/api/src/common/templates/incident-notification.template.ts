@@ -2,7 +2,9 @@ import type { EmailContent } from '../types/mail.types.js';
 import { renderEmailLayout } from './email-layout.template.js';
 
 export interface IncidentNotificationInput {
-  event: 'incident.opened' | 'incident.resolved';
+  event: 'incident.opened' | 'incident.resolved' | 'remediation.failed';
+  /** For remediation.failed: what was tried and why it failed. */
+  remediation?: { title: string; reason: string | null } | null;
   organizationName: string;
   title: string;
   severity: string;
@@ -27,6 +29,22 @@ export function incidentNotificationTemplate(input: IncidentNotificationInput): 
     ? `${input.projectName} / ${input.environmentName}`
     : input.projectName;
   const severity = input.severity.toUpperCase();
+  if (input.event === 'remediation.failed') {
+    const what = input.remediation?.title ?? 'A remediation';
+    return {
+      subject: `[Remediation failed] ${input.title} (${where})`,
+      ...renderEmailLayout({
+        heading: `Remediation failed: ${input.title}`,
+        paragraphs: [
+          `${what} did not bring ${where} (${input.organizationName}) back: the ${severity} incident stays open and needs a person.`,
+          ...(input.remediation?.reason ? [`Why: ${input.remediation.reason}`] : []),
+        ],
+        action: { label: 'Open the incident', url: input.url },
+        footnote:
+          'You receive this because a notification rule of the organization names you, or you proposed or approved this remediation.',
+      }),
+    };
+  }
   if (input.event === 'incident.resolved') {
     const duration = input.resolvedAt ? minutesBetween(input.startedAt, input.resolvedAt) : null;
     return {

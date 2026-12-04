@@ -28,6 +28,11 @@ const EXPECTED: Record<Permission, Record<OrganizationRole, boolean>> = {
   'alerting.manage': { owner: true, admin: true, member: false, viewer: false },
   'workflows.read': { owner: true, admin: true, member: false, viewer: false },
   'workflows.manage': { owner: true, admin: true, member: false, viewer: false },
+  'remediation.read': { owner: true, admin: true, member: true, viewer: true },
+  'remediation.propose': { owner: true, admin: true, member: true, viewer: false },
+  'remediation.approve': { owner: true, admin: true, member: true, viewer: false },
+  'remediation.configure': { owner: true, admin: true, member: false, viewer: false },
+  'automation.kill_switch': { owner: true, admin: true, member: false, viewer: false },
 };
 
 describe('can (role × permission)', () => {

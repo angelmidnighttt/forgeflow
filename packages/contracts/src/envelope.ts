@@ -48,6 +48,24 @@ export const ErrorCode = {
   InvalidTransition: 'INVALID_TRANSITION',
   /** Alerts of the incident still fire: resolving it needs `confirm: true`. */
   AlertsStillFiring: 'ALERTS_STILL_FIRING',
+  /** A remediation of this environment is already under way (awaiting approval or running). */
+  RemediationInProgress: 'REMEDIATION_IN_PROGRESS',
+  /** The caller already voted on this approval: one person, one vote. */
+  AlreadyVoted: 'ALREADY_VOTED',
+  /** The approval is no longer pending: already approved, rejected or cancelled. */
+  ApprovalClosed: 'APPROVAL_CLOSED',
+  /** The approval's time ran out; propose the remediation again. */
+  ApprovalExpired: 'APPROVAL_EXPIRED',
+  /** The person who proposed it may not approve it (the organization's policy). */
+  SelfApprovalNotAllowed: 'SELF_APPROVAL_NOT_ALLOWED',
+  /** Only owners and admins approve a remediation of a protected environment. */
+  ApproverRoleRequired: 'APPROVER_ROLE_REQUIRED',
+  /** The action is turned off. */
+  ActionDisabled: 'ACTION_DISABLED',
+  /** The kill switch (the organization's or the whole installation's) stops remediations. */
+  KillSwitchOn: 'KILL_SWITCH_ON',
+  /** Still in use (a webhook that actions send to): `details.actions` names them. */
+  InUse: 'IN_USE',
   /** The request body is over the limit (2 MB). */
   PayloadTooLarge: 'PAYLOAD_TOO_LARGE',
   RateLimited: 'RATE_LIMITED',

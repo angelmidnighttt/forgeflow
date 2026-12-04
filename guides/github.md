@@ -1,6 +1,6 @@
 # Theo dõi deployment từ GitHub
 
-ForgeFlow đọc deployment và lần chạy CI từ GitHub qua **GitHub App ForgeFlow**. App chỉ có quyền **đọc** (Deployments, Actions, Metadata): nó không push code, không chạy workflow và không đọc nội dung repository.
+ForgeFlow đọc deployment và lần chạy CI từ GitHub qua **GitHub App ForgeFlow**. App **đọc** Deployments và Metadata, **đọc và chạy** Actions: nó chỉ chạy một workflow khi một khắc phục đã được duyệt, đúng workflow, branch và input mà owner / admin đã cấu hình sẵn (xem [remediation.md](remediation.md)). App không push code và không đọc nội dung repository.
 
 Cần: vai trò **owner** hoặc **admin** trong organization ForgeFlow, và quyền cài App lên tài khoản hoặc organization GitHub (owner của organization GitHub, hoặc admin của repository).
 

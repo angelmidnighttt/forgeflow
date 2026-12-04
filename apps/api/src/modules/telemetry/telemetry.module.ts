@@ -17,7 +17,8 @@ import { TelemetryHttpService } from './telemetry-http.service.js';
  * Telemetry context (Phase 4): the organization's Prometheus, Loki and Tempo datasources, the
  * projects' query templates, and the investigations that gather evidence about incidents (the
  * incident-investigation workflow, run by the workflow worker). IncidentsModule imports it to
- * start one when an incident opens, so it must not import IncidentsModule.
+ * start one when an incident opens, so it must not import IncidentsModule. Remediation uses its
+ * datasources for health checks.
  */
 @Module({
   imports: [AuditModule, IntegrationsModule],
@@ -30,6 +31,11 @@ import { TelemetryHttpService } from './telemetry-http.service.js';
     InvestigationsService,
     InvestigationWorkflowService,
   ],
-  exports: [InvestigationsService, InvestigationWorkflowService],
+  exports: [
+    InvestigationsService,
+    InvestigationWorkflowService,
+    DatasourcesService,
+    DatasourceClientService,
+  ],
 })
 export class TelemetryModule {}

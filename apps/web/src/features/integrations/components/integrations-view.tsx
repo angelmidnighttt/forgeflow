@@ -39,6 +39,7 @@ import { FormError, FormSuccess } from '@/features/auth/components/form-alert';
 import { errorMessage } from '@/features/auth/messages';
 import { useOrganization } from '@/features/organizations/components/organization-scope';
 import { projectsApi } from '@/features/projects/projects-api';
+import { ActionWebhooksCard } from '@/features/remediation/components/action-webhooks-card';
 import { DatasourcesCard } from '@/features/telemetry/components/datasources-card';
 import { integrationsApi } from '../integrations-api';
 import { EVENT_STATUS_LABELS, githubSetupErrorMessage, safeHref } from '../labels';
@@ -55,7 +56,8 @@ export function IntegrationsView() {
         <h1 className="text-2xl font-semibold tracking-tight">Tích hợp</h1>
         <p className="text-sm text-muted-foreground">
           Kết nối {organization.name} với công cụ bạn đang dùng, để ForgeFlow thấy được các lần
-          deploy và đọc được metric, log, trace khi có incident.
+          deploy, đọc được metric, log, trace khi có incident, và gửi được action khắc phục đã
+          duyệt.
         </p>
       </div>
       <Suspense fallback={null}>
@@ -63,6 +65,7 @@ export function IntegrationsView() {
       </Suspense>
       <GithubSection />
       <DatasourcesCard />
+      <ActionWebhooksCard />
       {can(organization.role, 'integrations.manage') ? <DeadEventsCard /> : null}
     </div>
   );

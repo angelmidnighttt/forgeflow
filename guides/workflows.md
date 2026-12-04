@@ -1,6 +1,6 @@
 # Workflow: việc nền nhiều bước
 
-Một số việc của ForgeFlow chạy nền qua nhiều bước, có khi kéo dài nhiều giờ: hiện tại là **thu thập bằng chứng** khi incident mở (mỗi truy vấn metric / log / trace là một bước). Các việc này chạy trên **workflow engine** của ForgeFlow: kết quả mỗi bước được lưu ngay khi bước xong, nên một worker chết hay một lần deploy giữa chừng không làm mất việc. Worker khác nhận lại và chạy tiếp đúng chỗ, không chạy lại các bước đã xong.
+Một số việc của ForgeFlow chạy nền qua nhiều bước, có khi kéo dài nhiều giờ: **thu thập bằng chứng** khi incident mở (mỗi truy vấn metric / log / trace là một bước) và **khắc phục incident** (chờ duyệt, thực hiện action, kiểm tra environment đã hồi phục; xem [remediation.md](remediation.md)). Các việc này chạy trên **workflow engine** của ForgeFlow: kết quả mỗi bước được lưu ngay khi bước xong, nên một worker chết hay một lần deploy giữa chừng không làm mất việc. Worker khác nhận lại và chạy tiếp đúng chỗ, không chạy lại các bước đã xong.
 
 ## 1. Trang Workflow
 
@@ -18,7 +18,7 @@ Owner và admin của organization mở **Workflow** trên thanh điều hướn
 
 **Trang một run** (bấm tên workflow): các bước theo thứ tự với số lần thử, thời gian chạy, lỗi và kết quả (bí mật được che, kết quả dài được cắt bớt); các tín hiệu đã gửi tới; đầu vào và kết quả của run; diễn biến (worker nhận, bước lỗi và thử lại, tạm dừng, nhận tín hiệu…). Trang tự làm mới khi run chưa xong.
 
-Từ thẻ **Bằng chứng** của một incident, link **Xem từng bước** mở run thu thập bằng chứng của nó.
+Từ thẻ **Bằng chứng** của một incident, link **Xem từng bước** mở run thu thập bằng chứng của nó; trang một đề xuất khắc phục có link tới run khắc phục của nó (run này chờ tín hiệu `approval` tới khi đủ phiếu duyệt hoặc hết hạn: duyệt ở trang **Phê duyệt**, đừng gửi tín hiệu tay).
 
 ### Điều khiển
 
@@ -126,6 +126,6 @@ Test tích hợp chạy một `WorkflowWorker` thật trên database test với 
 
 ## 3. Vận hành
 
-- Process `workflow-worker` (service riêng trong `infra/production/compose.yml`, cùng image với api): `WORKFLOW_CONCURRENCY` run cùng lúc (mặc định 4), `WORKFLOW_RETENTION_DAYS` ngày giữ run đã kết thúc (mặc định 30). Thêm worker: chạy thêm process, chúng không bao giờ chạy trùng một run.
+- Process `workflow-worker` (service riêng trong `infra/production/compose.yml`, cùng image với api): `WORKFLOW_CONCURRENCY` run cùng lúc (mặc định 4), `WORKFLOW_RETENTION_DAYS` ngày giữ run đã kết thúc (mặc định 30). Thêm worker: chạy thêm process, chúng không bao giờ chạy trùng một run. `WORKFLOW_QUEUES` (vd. `remediation`) cho một worker chỉ nhận run của các queue đó (mặc định mọi queue: `default` cho bằng chứng, `remediation` cho khắc phục); `WORKFLOW_LEASE_SECONDS` (mặc định 30) là thời gian một run thuộc về worker đang giữ khi không có heartbeat.
 - Log: `forgeflow-logs --follow workflow-worker`; mọi dòng trong lúc chạy run có `run_id`, trong bước có thêm `step_key`. Trace trong Jaeger: span `workflow <tên>` nối vào trace đã bắt đầu nó, mỗi lần thử bước là một span con.
 - Metric ở `workflow-worker:9464/metrics` (`wf_runs`, `wf_queue_lag_seconds`, `wf_step_duration_seconds`, `wf_step_retries_total`, `wf_lease_lost_total`, `wf_nondeterminism_total`, `wf_runs_finished_total`), Prometheus của ForgeFlow lưu 15 ngày. Cảnh báo email tới `OPS_ALERT_EMAILS`: worker không trả lời, queue chờ lâu, nhiều run đổi worker, run lỗi tăng, non-determinism. Xem Prometheus / Alertmanager qua SSH tunnel: `ssh -L 9090:127.0.0.1:9090 -L 9093:127.0.0.1:9093 root@<server>`.

@@ -52,6 +52,63 @@ describe('describeAuditEntry', () => {
     ).toBe('Kết nối integration “acme-org” (github)');
   });
 
+  it('describes remediation: configuring it, the kill switch, votes and outcomes', () => {
+    expect(
+      describeAuditEntry({
+        action: 'remediation_action.created',
+        metadata: {
+          name: 'Roll back',
+          type: 'rollback_deployment',
+          adapter: 'github_actions',
+          environment: 'production',
+        },
+      }),
+    ).toBe(
+      'Thêm action khắc phục “Roll back” (rollback deployment qua GitHub Actions) cho environment “production”',
+    );
+    expect(
+      describeAuditEntry({
+        action: 'automation.settings_updated',
+        metadata: {
+          changes: {
+            protectedApprovals: { from: 2, to: 3 },
+            allowSelfApproval: { from: false, to: true },
+          },
+        },
+      }),
+    ).toBe(
+      'Đổi chính sách phê duyệt: số phiếu duyệt cho environment được bảo vệ từ 2 thành 3, cho người đề xuất tự duyệt',
+    );
+    expect(
+      describeAuditEntry({ action: 'automation.kill_switch_on', metadata: { reason: 'Freeze' } }),
+    ).toBe('Bật kill switch (Freeze): dừng mọi khắc phục tự động');
+    expect(
+      describeAuditEntry({
+        action: 'recommendation.voted',
+        metadata: { title: 'Roll production back', decision: 'approve', approvals: 1, required: 2 },
+      }),
+    ).toBe('Duyệt khắc phục “Rollback production” (1/2 phiếu)');
+    expect(
+      describeAuditEntry({
+        action: 'action_webhook.updated',
+        metadata: { name: 'Deploy', changes: { status: { from: 'active', to: 'disabled' } } },
+      }),
+    ).toBe('Tắt webhook khắc phục “Deploy”');
+    expect(
+      describeAuditEntry({
+        action: 'incident.status_changed',
+        metadata: {
+          title: 'Checkout down',
+          from: 'open',
+          to: 'resolved',
+          remediation: { recommendationId: 'r', title: 'Roll production back' },
+        },
+      }),
+    ).toBe(
+      'Chuyển incident “Checkout down” từ mới mở sang đã xử lý sau khi khắc phục “Rollback production” thành công',
+    );
+  });
+
   it('falls back to the email, and tells the special cases apart', () => {
     expect(
       describeAuditEntry({

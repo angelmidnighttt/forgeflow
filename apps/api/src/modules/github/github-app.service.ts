@@ -40,7 +40,7 @@ interface AppSettings {
 /**
  * The GitHub App's side of GitHub's API: App JWTs (RS256, 9 minutes), installation access
  * tokens (an hour; cached), and the user-to-server OAuth exchange used to check who installed
- * the App. Read-only calls only in Phase 2.
+ * the App. Read-only calls, and starting workflow runs for remediation (Phase 6).
  */
 @Injectable()
 export class GithubAppService {
@@ -149,6 +149,73 @@ export class GithubAppService {
     const token = await this.installationToken(installationId);
     const body = await this.get<{ workflow_runs: GithubWorkflowRun[] }>(
       `/repos/${fullName}/actions/runs?per_page=30`,
+      token,
+    );
+    return body.workflow_runs;
+  }
+
+  /**
+   * Starts a run of a workflow that has a `workflow_dispatch` trigger (needs the App's
+   * `actions: write`), asking GitHub for the run it made: `run` is null when GitHub does not
+   * say (an older GitHub Enterprise Server answers 204).
+   */
+  async dispatchWorkflow(
+    installationId: string,
+    fullName: string,
+    workflow: string,
+    body: { ref: string; inputs: Record<string, string> },
+  ): Promise<{ run: { id: number; url: string | null } | null }> {
+    const token = await this.installationToken(installationId);
+    const path = `/repos/${fullName}/actions/workflows/${encodeURIComponent(workflow)}/dispatches`;
+    const res = await this.fetch(new URL(path, this.env.GITHUB_API_URL), {
+      method: 'POST',
+      headers: { ...this.headers(token), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...body, return_run_details: true }),
+    });
+    if (res.status === 204) return { run: null };
+    const answer = (await res.json().catch(() => ({}))) as {
+      workflow_run_id?: unknown;
+      html_url?: unknown;
+      message?: unknown;
+    };
+    if (!res.ok) {
+      const reason = typeof answer.message === 'string' ? `: ${answer.message.slice(0, 300)}` : '';
+      throw new GithubApiError(res.status, `GitHub answered ${res.status}${reason}`);
+    }
+    return {
+      run:
+        typeof answer.workflow_run_id === 'number'
+          ? {
+              id: answer.workflow_run_id,
+              url: typeof answer.html_url === 'string' ? answer.html_url : null,
+            }
+          : null,
+    };
+  }
+
+  /** One GitHub Actions run. */
+  async workflowRun(
+    installationId: string,
+    fullName: string,
+    runId: number,
+  ): Promise<GithubWorkflowRun & { display_title?: string }> {
+    const token = await this.installationToken(installationId);
+    return this.get(`/repos/${fullName}/actions/runs/${runId}`, token);
+  }
+
+  /** The runs of one workflow started by workflow_dispatch since `since` (newest first). */
+  async dispatchedRuns(
+    installationId: string,
+    fullName: string,
+    workflow: string,
+    since: Date,
+  ): Promise<Array<GithubWorkflowRun & { display_title?: string }>> {
+    const token = await this.installationToken(installationId);
+    const created = encodeURIComponent(`>=${since.toISOString().slice(0, 19)}Z`);
+    const body = await this.get<{
+      workflow_runs: Array<GithubWorkflowRun & { display_title?: string }>;
+    }>(
+      `/repos/${fullName}/actions/workflows/${encodeURIComponent(workflow)}/runs?event=workflow_dispatch&created=${created}&per_page=100`,
       token,
     );
     return body.workflow_runs;

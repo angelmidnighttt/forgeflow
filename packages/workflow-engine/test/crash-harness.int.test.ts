@@ -93,13 +93,15 @@ describe('crashes', () => {
     while ((await unfinished(queue)) > 0) {
       if (Date.now() > deadline) throw new Error(`${await unfinished(queue)} runs did not finish`);
       // Replace the workers that crashed themselves, and now and then kill one at a random moment.
+      // The first round always kills one: on a fast machine the runs can all finish before a
+      // random kill comes up, and the test would not have killed anything.
       for (const child of [...alive]) {
         if (child.exitCode !== null || child.signalCode !== null) {
           alive.delete(child);
           alive.add(await spawnWorker(queue, 0.004));
         }
       }
-      if (Math.random() < 0.3) {
+      if (killedByTest === 0 || Math.random() < 0.3) {
         const victims = [...alive];
         const victim = victims[Math.floor(Math.random() * victims.length)]!;
         victim.kill('SIGKILL');

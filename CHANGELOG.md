@@ -4,9 +4,9 @@ Mọi thay đổi đáng chú ý của ForgeFlow được ghi ở đây. Định
 
 ## [Unreleased]
 
-Workflow engine bền của riêng ForgeFlow, trên PostgreSQL: việc nền nhiều bước sống qua worker chết và các lần deploy, không chạy lại bước đã xong. Việc thu thập bằng chứng cho incident giờ chạy trên engine này, và owner / admin xem, điều khiển được từng run.
+## [v0.6] — 2026-12-04
 
-Khắc phục incident có người duyệt (Phase 6): rollback một environment về deployment trước qua GitHub Actions hoặc webhook có ký, chỉ sau khi đủ người duyệt, kiểm tra lại ngay trước khi chạy, rồi xác minh environment đã hồi phục trước khi đánh dấu incident đã xử lý. Kill switch dừng mọi khắc phục.
+Khắc phục incident có người duyệt: rollback một environment về deployment trước qua GitHub Actions hoặc webhook có ký, chỉ sau khi đủ người duyệt, kiểm tra lại ngay trước khi chạy, rồi xác minh environment đã hồi phục trước khi đánh dấu incident đã xử lý. Kill switch dừng mọi khắc phục.
 
 ### Thêm
 
@@ -18,6 +18,22 @@ Khắc phục incident có người duyệt (Phase 6): rollback một environmen
 - `examples/demo-app`: `rollback-webhook.mjs` (receiver mẫu: kiểm chữ ký, một lần mỗi key, chạy `ROLLBACK_COMMAND`; có test) và `.github/workflows/rollback.yml` (rollback qua SSH như deploy, kiểm tra phiên bản sau khi chuyển). `guides/remediation.md`, `apps/api/http/remediation.http`.
 - `ALLOW_PRIVATE_ADDRESSES` cho máy dev: thử rollback tới script ở `127.0.0.1`. Api từ chối khởi động nếu bật ở production.
 
+### Thay đổi
+
+- GitHub App ForgeFlow xin thêm quyền **Actions: write**, chỉ dùng để chạy workflow rollback đã cấu hình sẵn khi một khắc phục được duyệt.
+
+### Cần làm khi nâng cấp server
+
+- Không cần đổi `.env` (tuỳ chọn: `WORKFLOW_QUEUES`, `WORKFLOW_LEASE_SECONDS`). Không đặt `ALLOW_PRIVATE_ADDRESSES`: api từ chối khởi động với nó ở production.
+- GitHub: ở trang cài đặt GitHub App ForgeFlow, đổi quyền **Actions** thành **Read and write**; mỗi bản cài đặt (vd. repository demo-app) phải chấp nhận quyền mới thì rollback qua GitHub Actions mới chạy được. Repository demo-app thêm `.github/workflows/rollback.yml` (dùng chung biến / secret với `deploy.yml`).
+- Migration 0029, 0030 (bảng khắc phục, chính sách, kill switch toàn hệ thống, RLS) tự chạy khi deploy. Service `kill-switch` (profile `jobs`) chỉ chạy khi gọi tay.
+
+## [v0.5] — 2026-12-03
+
+Workflow engine bền của riêng ForgeFlow, trên PostgreSQL: việc nền nhiều bước sống qua worker chết và các lần deploy, không chạy lại bước đã xong. Việc thu thập bằng chứng cho incident giờ chạy trên engine này, và owner / admin xem, điều khiển được từng run.
+
+### Thêm
+
 - **Workflow engine** (`packages/workflow-engine`, Phase 5): workflow là hàm TypeScript gọi `ctx.step` (kết quả mỗi bước lưu ngay; chạy lại thì trả kết quả đã lưu), `ctx.sleep` bền, `ctx.waitForSignal` có thời hạn, `ctx.now` / `ctx.uuid`; retry có backoff, timeout từng bước, deadline cả run; bắt đầu / gửi tín hiệu / huỷ / chạy lại trong transaction của nơi gọi (cùng commit với dữ liệu domain); concurrency key; phiên bản workflow và phát hiện code đổi thứ tự bước (non-determinism); dọn run đã kết thúc sau 30 ngày. Worker nhận run bằng lease có fencing token: worker chết thì worker khác lấy lại và chạy tiếp, worker "zombie" không ghi được gì. Đã kiểm bằng crash harness (1.000 run, worker bị kill ngẫu nhiên: mọi run xong, mỗi bước ghi hoàn tất đúng một lần), chạy trong CI.
 - **Thu thập bằng chứng chạy trên engine** (`incident-investigation`): mỗi lần deploy và mỗi truy vấn là một bước (các truy vấn chạy song song, nguồn tạm lỗi / timeout / 5xx được thử lại tối đa 3 lần), thay cho việc nền `investigation.collect` của outbox (việc cũ còn trong hàng đợi khi nâng cấp được chuyển sang engine).
 - **Trang Workflow** (owner, admin): danh sách run lọc theo trạng thái; trang run có các bước (lần thử, thời gian, lỗi, kết quả đã che bí mật), tín hiệu, đầu vào / kết quả, diễn biến; nút huỷ, chạy lại run lỗi, gửi tín hiệu, đều ghi nhật ký. Thẻ Bằng chứng của incident có link tới run của nó.
@@ -27,7 +43,6 @@ Khắc phục incident có người duyệt (Phase 6): rollback một environmen
 
 ### Thay đổi
 
-- GitHub App ForgeFlow xin thêm quyền **Actions: write**, chỉ dùng để chạy workflow rollback đã cấu hình sẵn khi một khắc phục được duyệt.
 - Thanh điều hướng của một organization nằm ở hàng riêng dưới tên org và tài khoản, ở mọi độ rộng màn hình. Trước đây trên desktop mười mục không vừa một hàng: chữ bị gãy dòng và nút Đăng xuất tràn ra ngoài.
 
 ### Sửa
@@ -39,11 +54,9 @@ Khắc phục incident có người duyệt (Phase 6): rollback một environmen
 
 ### Cần làm khi nâng cấp server
 
-- Không cần đổi `.env` (tuỳ chọn: `WORKFLOW_CONCURRENCY`, `WORKFLOW_RETENTION_DAYS`, `WORKFLOW_QUEUES`, `WORKFLOW_LEASE_SECONDS`). Không đặt `ALLOW_PRIVATE_ADDRESSES`: api từ chối khởi động với nó ở production.
-- GitHub: ở trang cài đặt GitHub App ForgeFlow, đổi quyền **Actions** thành **Read and write**; mỗi bản cài đặt (vd. repository demo-app) phải chấp nhận quyền mới thì rollback qua GitHub Actions mới chạy được. Repository demo-app thêm `.github/workflows/rollback.yml` (dùng chung biến / secret với `deploy.yml`). Email cảnh báo đi tới `OPS_ALERT_EMAILS` qua `SMTP_URL` sẵn có.
+- Không cần đổi `.env` (tuỳ chọn: `WORKFLOW_CONCURRENCY`, `WORKFLOW_RETENTION_DAYS`). Email cảnh báo đi tới `OPS_ALERT_EMAILS` qua `SMTP_URL` sẵn có.
 - Ba service mới chạy cùng lần deploy: `workflow-worker`, `prometheus` (tối đa 384 MB RAM, dữ liệu 15 ngày / 1 GB), `alertmanager` (tối đa 128 MB). `deploy.sh` mới tạo cấu hình Alertmanager và kiểm tra cấu hình Prometheus trước khi chuyển phiên bản.
 - Migration 0027, 0028 (schema `wf`, hàm SQL của engine) tự chạy khi deploy.
-- Migration 0029, 0030 (bảng khắc phục, chính sách, kill switch toàn hệ thống, RLS) tự chạy khi deploy. Service `kill-switch` (profile `jobs`) chỉ chạy khi gọi tay.
 
 ## [v0.4] — 2026-12-02
 
@@ -175,6 +188,9 @@ Walking skeleton: nền móng chạy được ở local và trên CI. Chưa có 
 - ESLint, Prettier, Jest ở chế độ ESM (`@swc/jest`); test nằm trong thư mục `test/` của từng package.
 - Dockerfile multi-stage cho api và web; CI trên GitHub Actions (lint, typecheck, test, migration, build image).
 
+[v0.6]: https://github.com/angelmidnighttt/forgeflow/compare/v0.5...v0.6
+[v0.5]: https://github.com/angelmidnighttt/forgeflow/compare/v0.4...v0.5
+[v0.4]: https://github.com/angelmidnighttt/forgeflow/compare/v0.3...v0.4
 [v0.3]: https://github.com/angelmidnighttt/forgeflow/compare/v0.2...v0.3
 [v0.2]: https://github.com/angelmidnighttt/forgeflow/compare/v0.1...v0.2
 [v0.1]: https://github.com/angelmidnighttt/forgeflow/compare/v0.0...v0.1

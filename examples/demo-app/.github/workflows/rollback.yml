@@ -1,0 +1,102 @@
+# Rolls production back to an earlier version of the demo app. ForgeFlow starts it once people
+# approve a remediation of an incident: an action "Rollback deployment" through GitHub Actions,
+# workflow rollback.yml on main, inputs
+#   sha={{sha}}
+#   idempotency_key={{idempotency_key}}
+# {{sha}} is the commit of the deployment chosen to go back to; its image (tagged with the short
+# SHA) is still in the registry, and the server switches to it the way a deploy does
+# (deploy/demo-deploy.sh). ForgeFlow then checks the app recovered before it resolves the incident.
+#
+# The run's name carries the idempotency key: if ForgeFlow's worker stops between starting this
+# workflow and recording it, the next attempt finds this run instead of starting another.
+#
+# No `environment:`: GitHub would record a deployment of main's latest commit, not of the version
+# gone back to. The incident's timeline and the remediation's page in ForgeFlow link this run.
+# Same repository settings as deploy.yml (DEPLOY_SSH_HOST, SITE_HOST, DEPLOY_SSH_KEY,
+# DEPLOY_SSH_KNOWN_HOSTS); the ForgeFlow GitHub App needs the Actions (write) permission.
+name: Rollback
+run-name: Rollback to ${{ inputs.sha }} (${{ inputs.idempotency_key }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: The commit to go back to (its image must still be in the registry)
+        required: true
+        type: string
+      idempotency_key:
+        description: ForgeFlow's key for this remediation (keeps it to one run)
+        required: false
+        type: string
+        default: by-hand
+
+permissions:
+  contents: read
+
+# One deploy or rollback at a time.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    env:
+      SHA: ${{ inputs.sha }}
+      HOST: ${{ vars.DEPLOY_SSH_HOST }}
+    steps:
+      # Inputs reach the shell through the environment only, checked before use.
+      - name: The version to go back to
+        id: version
+        run: |
+          if [[ ! $SHA =~ ^[0-9a-f]{7,40}$ ]]; then
+            echo "::error::not a commit SHA: $SHA"
+            exit 1
+          fi
+          echo "version=${SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: No server configured
+        if: env.HOST == ''
+        run: |
+          echo "::error::DEPLOY_SSH_HOST is not set; nothing rolled back."
+          exit 1
+
+      - name: Set up SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+        run: |
+          install -d -m 0700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 0600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Switch back to ${{ steps.version.outputs.version }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          PORT: ${{ vars.DEPLOY_SSH_PORT || '22' }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s\n' "$REGISTRY_TOKEN" |
+            ssh -i ~/.ssh/deploy_key -p "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+              -o ServerAliveInterval=30 "demo-deploy@$HOST" "deploy $VERSION $GITHUB_ACTOR"
+
+      - name: It answers with that version
+        if: vars.SITE_HOST != ''
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          URL: https://demo.${{ vars.SITE_HOST }}/health
+        run: |
+          for _ in $(seq 1 24); do
+            if curl -fsS --max-time 5 "$URL" | grep -q "\"version\":\"$VERSION\""; then
+              echo "$URL answers $VERSION"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::$URL does not answer version $VERSION"
+          exit 1
